@@ -5,15 +5,18 @@ Capstone project for Interview Kickstart "Applied Agentic AI for SWEs": a multi-
 ## Key documents (read before doing substantive work)
 - `Problem Statement - AI Content Marketing Assistant.docx.pdf` — the official brief: requirements, deliverables, grading rubric.
 - `PROJECT_PLAN.md` — the agreed plan: scope, architecture, agent specs, roadmap phases, submission checklist, open decisions.
+- Do NOT read or use `project overview.md` as a source — it is a generated summary for human readers only. Use the brief and `PROJECT_PLAN.md` instead.
 
 ## Current status
 - **Phase:** Planning complete. Evaluation datasets created (`evals/`): 3 brand profiles, 37 router cases, 9 guardrail cases, 9 multi-turn conversations, validated by `evals/schema.py`.
-- **App code:** not started.
-- **Next step:** resolve open decisions in `PROJECT_PLAN.md` §15, then start Phase 0 (setup).
+- **Build approach:** small testable steps, one commit each (A. Foundation → B. Router → C. LangGraph skeleton → D. Agents → E. Fallbacks → F. UI/deploy → G. Quality).
+- **Done:** Milestone A — package skeleton (`src/contentalchemy`), settings from `.env` (`core/config.py`), `LLMClient` interface + `OpenAIClient` with per-call logging of provider/latency/tokens/cost.
+- **Next step:** B4 — move `Intent`/`Step` from `evals/schema.py` into `src/contentalchemy/core/models.py`.
 - **Deferred datasets:** content benchmarks and mock API fixtures — create once agent output formats are fixed in Phase 2.
 
 ## Environment
-- Python 3.14, project virtualenv at `.venv/` (`.venv/bin/python`). Dependencies in `requirements.txt`.
+- Python 3.14, project virtualenv at `.venv/` (`.venv/bin/python`). Dependencies are declared in `pyproject.toml`; install with `.venv/bin/python -m pip install -r requirements.txt` (editable + dev).
+- Run tests: `.venv/bin/python -m pytest -q`. Check keys: `.venv/bin/python scripts/check_config.py`. One live LLM call: `.venv/bin/python scripts/try_llm.py "prompt"`.
 - Validate datasets after any edit: `.venv/bin/python evals/validate.py`
 - The intent/step/artifact vocabulary in `evals/schema.py` is the draft for the app; move shared models to `src/core/models.py` in Phase 2.
 
@@ -27,7 +30,7 @@ Capstone project for Interview Kickstart "Applied Agentic AI for SWEs": a multi-
   - Search: SerpAPI → Tavily → Perplexity
   - Image: OpenAI images → Stability → Imagen
 - Quality gate: deterministic validators + LLM-judge score; revise up to 2× if below threshold.
-- Repo layout follows the brief's sample structure (`contentalchemy/src/{agents,core,integrations,utils,workflow,web_app}`).
+- Repo layout follows the brief's sample structure, as an installable src-layout package: `src/contentalchemy/{agents,core,integrations,utils,workflow,web_app}`.
 
 ## Open decisions (pending user input)
 Deadline/hours, primary LLM, search provider budget, image fallback key, deployment target, optional extras. See `PROJECT_PLAN.md` §15.
