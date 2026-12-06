@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# Secrets
+.env
+
+# Local data (checkpoints, caches, generated images)
+*.sqlite
+*.db
+data/
+
+# OS / editor
+.DS_Store
+.vscode/
+.idea/
+
+# Course material — not ours to publish
+Problem Statement*.pdf

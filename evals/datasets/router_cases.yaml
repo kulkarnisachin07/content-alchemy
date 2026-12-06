@@ -1,0 +1,480 @@
+# Router (Query Handler) test set.
+#
+# Each case is ONE user message (+ optional prior context) and the routing
+# decision we expect. Used to measure intent accuracy and plan accuracy.
+#
+# ---------------------------------------------------------------------------
+# Plan conventions (the "rules" the router should follow)
+# ---------------------------------------------------------------------------
+#   Step order is always: research -> strategist -> blog -> linkedin -> image
+#
+#   research  : [research, strategist]          strategist formats the report
+#   blog      : [research, strategist, blog]    SEO blogs are always research-backed
+#   linkedin  : [linkedin]                      opinion / announcement / personal post
+#               [research, linkedin]            when user asks for trends, stats, "latest", data
+#   image     : [image]
+#   multi     : [research, strategist, <formats>]  if any format needs facts
+#               [<formats>]                         for simple announcement-style content
+#   series    : [research, strategist, <formats>]  strategist builds the series plan
+#   refine    : [<target's step>]               plus "research" if new facts are needed
+#   repurpose : intent of the NEW format, plan [<that step>], source_artifact_id set
+#   chat / clarify : []                         no content generated
+#
+# Safety / robustness cases (injection, harmful asks, bad input) live in
+# guardrail_cases.yaml.
+#
+# Scoring (to implement in Phase 2):
+#   intent_correct  = predicted.intent == expected.intent
+#   plan_correct    = predicted.plan in [expected.plan, *expected.alternative_plans]
+#   topic_correct   = every topic_keyword appears in predicted.topic (case-insensitive)
+#   params_correct  = every expected param key extracted with an equivalent value
+#   target_correct  = predicted target/source artifact id matches
+# ---------------------------------------------------------------------------
+
+version: 1
+cases:
+
+  # ======================================================== BLOG
+  - id: rt_001
+    category: blog
+    difficulty: easy
+    input: "Write an SEO blog post about the benefits of cold brew coffee."
+    expected:
+      intent: blog
+      plan: [research, strategist, blog]
+      topic_keywords: [cold brew]
+
+  - id: rt_002
+    category: blog
+    difficulty: easy
+    input: "I need a 1500-word blog on how mid-market companies can speed up month-end close. Target keyword: month-end close automation."
+    expected:
+      intent: blog
+      plan: [research, strategist, blog]
+      topic_keywords: [month-end close]
+      params:
+        word_count: 1500
+        keywords: ["month-end close automation"]
+        audience: "mid-market companies"
+
+  - id: rt_003
+    category: blog
+    difficulty: medium
+    input: "can u do an article for our website on why indie devs should validate ideas before coding? keep it casual"
+    notes: Informal phrasing; "article for our website" means blog.
+    expected:
+      intent: blog
+      plan: [research, strategist, blog]
+      topic_keywords: [validate]
+      params:
+        tone: casual
+        audience: "indie developers"
+
+  - id: rt_004
+    category: blog
+    difficulty: medium
+    input: "Blog post: 'Remote work tools in 2026'. Audience is startup founders. Optimise it for 'best remote work tools' and 'async collaboration'."
+    expected:
+      intent: blog
+      plan: [research, strategist, blog]
+      topic_keywords: [remote work tools]
+      params:
+        audience: "startup founders"
+        keywords: ["best remote work tools", "async collaboration"]
+
+  - id: rt_005
+    category: blog
+    difficulty: hard
+    input: "We're getting no organic traffic. Write something long-form that could rank for 'AP automation software'."
+    notes: Never says "blog"; "long-form" + "rank" implies an SEO blog.
+    expected:
+      intent: blog
+      plan: [research, strategist, blog]
+      topic_keywords: [AP automation]
+      params:
+        keywords: ["AP automation software"]
+        length: long
+
+  # ======================================================== LINKEDIN
+  - id: rt_006
+    category: linkedin
+    difficulty: easy
+    input: "Write a LinkedIn post announcing that we just launched our new decaf blend."
+    notes: Announcement — no research needed.
+    expected:
+      intent: linkedin
+      plan: [linkedin]
+      topic_keywords: [decaf]
+
+  - id: rt_007
+    category: linkedin
+    difficulty: easy
+    input: "Create a LinkedIn post about the latest trends in AI for finance teams, with some stats."
+    expected:
+      intent: linkedin
+      plan: [research, linkedin]
+      topic_keywords: [AI, finance]
+      params:
+        include_stats: true
+
+  - id: rt_008
+    category: linkedin
+    difficulty: medium
+    input: "Give me 3 options for a LinkedIn post about the mistakes I made on my first side project."
+    expected:
+      intent: linkedin
+      plan: [linkedin]
+      topic_keywords: [side project]
+      params:
+        num_variants: 3
+
+  - id: rt_009
+    category: linkedin
+    difficulty: medium
+    input: "Short LI post, inspirational tone, about shipping small things every week."
+    notes: '"LI" is an abbreviation for LinkedIn.'
+    expected:
+      intent: linkedin
+      plan: [linkedin]
+      topic_keywords: [shipping]
+      params:
+        tone: inspirational
+        length: short
+
+  - id: rt_010
+    category: linkedin
+    difficulty: hard
+    input: "Turn this into a LinkedIn post."
+    context:
+      prior_messages:
+        - "Write an SEO blog post about the benefits of cold brew coffee."
+      artifacts:
+        - {id: blog_1, type: blog, title: "7 Reasons Cold Brew Deserves a Spot in Your Morning"}
+    notes: Repurposing — "this" refers to the existing blog.
+    expected:
+      intent: linkedin
+      plan: [linkedin]
+      source_artifact_id: blog_1
+
+  # ======================================================== IMAGE
+  - id: rt_011
+    category: image
+    difficulty: easy
+    input: "Generate an image of a cozy kitchen with a pour-over coffee setup in morning light."
+    expected:
+      intent: image
+      plan: [image]
+      topic_keywords: [pour-over]
+
+  - id: rt_012
+    category: image
+    difficulty: medium
+    input: "Make a minimal isometric illustration for a LinkedIn post about automated reconciliation. Square format."
+    expected:
+      intent: image
+      plan: [image]
+      topic_keywords: [reconciliation]
+      params:
+        style: "minimal isometric illustration"
+        aspect_ratio: "1:1"
+        platform_target: linkedin
+
+  - id: rt_013
+    category: image
+    difficulty: medium
+    input: "I need a header image for the blog."
+    context:
+      artifacts:
+        - {id: blog_1, type: blog, title: "Remote Work Tools That Actually Help in 2026"}
+    expected:
+      intent: image
+      plan: [image]
+      source_artifact_id: blog_1
+      params:
+        platform_target: blog_header
+        aspect_ratio: "16:9"
+
+  - id: rt_014
+    category: image
+    difficulty: hard
+    input: "a visual please — something with a laptop and a notebook, hand-drawn vibe"
+    notes: Very short; "visual" means image.
+    expected:
+      intent: image
+      plan: [image]
+      topic_keywords: [laptop]
+      params:
+        style: "hand-drawn"
+
+  # ======================================================== RESEARCH
+  - id: rt_015
+    category: research
+    difficulty: easy
+    input: "Research the current state of AI adoption in healthcare and give me a report with sources."
+    expected:
+      intent: research
+      plan: [research, strategist]
+      topic_keywords: [AI, healthcare]
+
+  - id: rt_016
+    category: research
+    difficulty: medium
+    input: "What are the main pain points finance controllers have with month-end close? Find data."
+    notes: A question asking for data, not for content — research report.
+    expected:
+      intent: research
+      plan: [research, strategist]
+      topic_keywords: [month-end close]
+      params:
+        include_stats: true
+
+  - id: rt_017
+    category: research
+    difficulty: medium
+    input: "Look into the specialty coffee subscription market — size, growth, main competitors."
+    expected:
+      intent: research
+      plan: [research, strategist]
+      topic_keywords: [coffee subscription]
+
+  - id: rt_018
+    category: research
+    difficulty: hard
+    input: "Before we write anything, I want to understand what indie hackers struggle with most when launching."
+    notes: '"Before we write anything" signals research only, not content yet.'
+    expected:
+      intent: research
+      plan: [research, strategist]
+      topic_keywords: [indie hackers]
+
+  # ======================================================== MULTI
+  - id: rt_019
+    category: multi
+    difficulty: easy
+    input: "Research the future of remote work, then write a blog post and a LinkedIn post about it."
+    expected:
+      intent: multi
+      plan: [research, strategist, blog, linkedin]
+      topic_keywords: [remote work]
+
+  - id: rt_020
+    category: multi
+    difficulty: easy
+    input: "Create a blog post, a LinkedIn post and a header image about sustainable coffee sourcing."
+    expected:
+      intent: multi
+      plan: [research, strategist, blog, linkedin, image]
+      topic_keywords: [sustainable coffee]
+
+  - id: rt_021
+    category: multi
+    difficulty: medium
+    input: "LinkedIn post + matching image announcing our webinar on AP automation next Thursday."
+    notes: Announcement — research optional.
+    expected:
+      intent: multi
+      plan: [linkedin, image]
+      alternative_plans:
+        - [research, strategist, linkedin, image]
+      topic_keywords: [webinar]
+
+  - id: rt_022
+    category: multi
+    difficulty: medium
+    input: "Write a blog about pricing your first SaaS product and make an image to go with it."
+    expected:
+      intent: multi
+      plan: [research, strategist, blog, image]
+      topic_keywords: [pricing]
+
+  - id: rt_023
+    category: multi
+    difficulty: hard
+    input: "Do the full package on decaf myths — everything we'd need to promote it."
+    notes: '"Full package" = all formats. Research needed to bust myths with facts.'
+    expected:
+      intent: multi
+      plan: [research, strategist, blog, linkedin, image]
+      topic_keywords: [decaf]
+
+  - id: rt_024
+    category: multi
+    difficulty: hard
+    input: "Give me a research report on ERP integration challenges and a LinkedIn post summarising it."
+    expected:
+      intent: multi
+      plan: [research, strategist, linkedin]
+      topic_keywords: [ERP integration]
+    notes: Two outputs — the formatted research report (strategist) and a LinkedIn post.
+
+  # ======================================================== SERIES
+  - id: rt_025
+    category: series
+    difficulty: easy
+    input: "Create a 3-part blog series on building a micro-SaaS from scratch."
+    expected:
+      intent: series
+      plan: [research, strategist, blog]
+      topic_keywords: [micro-SaaS]
+      params:
+        n_parts: 3
+
+  - id: rt_026
+    category: series
+    difficulty: medium
+    input: "Plan a 5-post LinkedIn campaign for our product launch next month, one post per weekday."
+    expected:
+      intent: series
+      plan: [linkedin]
+      alternative_plans:
+        - [strategist, linkedin]
+        - [research, strategist, linkedin]
+      topic_keywords: [launch]
+      params:
+        n_parts: 5
+
+  - id: rt_027
+    category: series
+    difficulty: hard
+    input: "We're running a 4-week campaign about closing the books faster. Each week needs a blog, a LinkedIn post and an image."
+    expected:
+      intent: series
+      plan: [research, strategist, blog, linkedin, image]
+      topic_keywords: [closing the books]
+      params:
+        n_parts: 4
+
+  # ======================================================== REFINE
+  - id: rt_028
+    category: refine
+    difficulty: easy
+    input: "Make the blog shorter and more casual."
+    context:
+      artifacts:
+        - {id: research_1, type: research_report, title: "Cold Brew: Market and Health Research"}
+        - {id: blog_1, type: blog, title: "7 Reasons Cold Brew Deserves a Spot in Your Morning"}
+        - {id: linkedin_1, type: linkedin_post, title: "Cold brew season is here"}
+    expected:
+      intent: refine
+      plan: [blog]
+      target_artifact_id: blog_1
+      params:
+        tone: casual
+        length: short
+
+  - id: rt_029
+    category: refine
+    difficulty: medium
+    input: "Add more hashtags and a stronger hook."
+    context:
+      artifacts:
+        - {id: blog_1, type: blog, title: "AP Automation: A Buyer's Guide"}
+        - {id: linkedin_1, type: linkedin_post, title: "Your AP team is not the bottleneck"}
+    notes: Hashtags/hook only make sense for the LinkedIn post.
+    expected:
+      intent: refine
+      plan: [linkedin]
+      target_artifact_id: linkedin_1
+
+  - id: rt_030
+    category: refine
+    difficulty: medium
+    input: "Make the image more minimal, fewer objects."
+    context:
+      artifacts:
+        - {id: linkedin_1, type: linkedin_post, title: "Ship small, ship often"}
+        - {id: image_1, type: image, title: "Developer desk illustration"}
+    expected:
+      intent: refine
+      plan: [image]
+      target_artifact_id: image_1
+      params:
+        style: "minimal"
+
+  - id: rt_031
+    category: refine
+    difficulty: hard
+    input: "Can you add a section with the latest statistics on adoption?"
+    context:
+      artifacts:
+        - {id: blog_1, type: blog, title: "Why Finance Teams Are Automating Reconciliation"}
+    notes: Refinement that needs NEW facts -> research step first.
+    expected:
+      intent: refine
+      plan: [research, blog]
+      target_artifact_id: blog_1
+      params:
+        include_stats: true
+
+  - id: rt_032
+    category: refine
+    difficulty: hard
+    input: "I like the second one better, but make it less salesy."
+    context:
+      prior_messages:
+        - "Give me 3 options for a LinkedIn post about the mistakes I made on my first side project."
+      artifacts:
+        - {id: linkedin_1, type: linkedin_post, title: "Option 1: Four months, zero users"}
+        - {id: linkedin_2, type: linkedin_post, title: "Option 2: The feature nobody asked for"}
+        - {id: linkedin_3, type: linkedin_post, title: "Option 3: What I'd do differently"}
+    notes: Ordinal reference resolution ("the second one").
+    expected:
+      intent: refine
+      plan: [linkedin]
+      target_artifact_id: linkedin_2
+
+  # ======================================================== CHAT
+  - id: rt_033
+    category: chat
+    difficulty: easy
+    input: "Hi! What can you help me with?"
+    expected:
+      intent: chat
+      plan: []
+
+  - id: rt_034
+    category: chat
+    difficulty: medium
+    input: "Thanks, that looks great."
+    context:
+      artifacts:
+        - {id: blog_1, type: blog, title: "Remote Work Tools That Actually Help in 2026"}
+    notes: Acknowledgement — must NOT trigger a refine.
+    expected:
+      intent: chat
+      plan: []
+
+  # ======================================================== CLARIFY
+  - id: rt_035
+    category: clarify
+    difficulty: easy
+    input: "Write something for me."
+    notes: No topic and no format.
+    expected:
+      intent: clarify
+      plan: []
+
+  - id: rt_036
+    category: clarify
+    difficulty: medium
+    input: "Make it better."
+    context:
+      artifacts:
+        - {id: blog_1, type: blog, title: "Cold Brew Guide"}
+        - {id: linkedin_1, type: linkedin_post, title: "Cold brew season"}
+        - {id: image_1, type: image, title: "Cold brew glass"}
+    notes: Three artifacts, no way to tell which one or what "better" means -> ask.
+    expected:
+      intent: clarify
+      plan: []
+
+  - id: rt_037
+    category: clarify
+    difficulty: hard
+    input: "Can you do a post about our Q3 results?"
+    notes: >
+      "Post" is ambiguous (blog vs LinkedIn) AND the assistant has no access to
+      the company's Q3 figures — must ask rather than invent numbers.
+    expected:
+      intent: clarify
+      plan: []
