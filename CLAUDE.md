@@ -32,6 +32,9 @@ Capstone project for Interview Kickstart "Applied Agentic AI for SWEs": a multi-
 - Quality gate: deterministic validators + LLM-judge score; revise up to 2× if below threshold.
 - Repo layout follows the brief's sample structure, as an installable src-layout package: `src/contentalchemy/{agents,core,integrations,utils,workflow,web_app}`.
 
+## Backlog
+Ideas agreed but not yet scheduled are tracked in `PROJECT_PLAN.md` §16 (e.g. multi-brand support).
+
 ## Open decisions (pending user input)
 Deadline/hours, primary LLM, search provider budget, image fallback key, deployment target, optional extras. See `PROJECT_PLAN.md` §15.
 

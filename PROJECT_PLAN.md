@@ -304,3 +304,13 @@ Tip: start Phase 8's **service comparison** data collection in Phase 1 — log l
 4. **Image provider** — OpenAI images primary; is a Stability AI key available for fallback?
 5. **Deployment** — local + Docker only, or a public URL (Streamlit Cloud / Render) for the demo?
 6. **Optional extras** — which, if any, of CMS publishing / scheduling / 80% coverage you want to target.
+
+---
+
+## 16. Backlog (to do next — not yet scheduled)
+
+**Brand support (any brand, not just the 3 eval brands)** — fits into Phase 4 (Quality & brand) / Phase 5 (UI):
+- [ ] **Generic default profile** — used when no brand is set, so quick requests work without setup.
+- [ ] **Save and switch between multiple brand profiles** — stored as YAML/JSON files or in SQLite; pick one per session.
+- [ ] **Bootstrap a profile from existing material** — paste an "About" page or a few past posts; an LLM drafts the `BrandProfile` for the user to review and edit.
+- [ ] **Make the limit explicit in the UI** — the profile controls voice/style, not company facts; for facts (products, prices, results) the assistant asks rather than invents.
