@@ -1,2 +1,3 @@
-pydantic>=2.7
-pyyaml>=6.0
+# Dependencies are declared in pyproject.toml. This file installs the
+# project (editable) plus dev tools, and is what hosting platforms read.
+-e .[dev]
