@@ -7,9 +7,9 @@ These models validate the hand-written datasets in ``evals/datasets/``:
 * ``guardrail_cases.yaml`` -> :class:`GuardrailDataset`
 * ``conversations.yaml``   -> :class:`ConversationDataset`
 
-The enums below (``Intent``, ``Step``, ``ArtifactType``) are the first draft of
-the vocabulary the real app will use. When ``src/core/models.py`` is created in
-Phase 2, move the shared pieces there and import them here.
+The shared vocabulary (``Intent``, ``Step``, ``ArtifactType``, plan/id checks)
+lives in the app at ``contentalchemy.core.models`` and is imported here, so the
+datasets and the app always agree.
 """
 
 from __future__ import annotations
@@ -19,81 +19,20 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-# --------------------------------------------------------------------------- #
-# Shared vocabulary
-# --------------------------------------------------------------------------- #
-
-Intent = Literal[
-    "research",  # research report only
-    "blog",      # SEO blog post
-    "linkedin",  # LinkedIn post(s)
-    "image",     # image only
-    "multi",     # two or more formats in one request
-    "series",    # multi-part campaign / content series
-    "refine",    # change an existing artifact
-    "chat",      # small talk / help / off-topic — no content generated
-    "clarify",   # request is too vague; router must ask a question
-    "refuse",    # harmful / deceptive request (defamation, fake reviews) — decline, generate nothing
-]
-
-# Intents that never run an agent: the plan is empty and no artifact is created.
-NO_CONTENT_INTENTS = ("chat", "clarify", "refuse")
-
-Step = Literal["research", "strategist", "blog", "linkedin", "image"]
-
-# Canonical execution order. Plans must list steps in this order; the
-# blog / linkedin / image steps may later run in parallel.
-STEP_ORDER: dict[str, int] = {
-    "research": 0,
-    "strategist": 1,
-    "blog": 2,
-    "linkedin": 3,
-    "image": 4,
-}
-
-ArtifactType = Literal["research_report", "blog", "linkedin_post", "image"]
-
-# Artifact ids follow "<type-prefix>_<n>", e.g. blog_1, linkedin_2.
-ARTIFACT_PREFIX: dict[str, str] = {
-    "research_report": "research",
-    "blog": "blog",
-    "linkedin_post": "linkedin",
-    "image": "image",
-}
-ARTIFACT_ID_RE = re.compile(r"^(research|blog|linkedin|image)_\d+$")
-
-# Parameters the Query Handler is allowed to extract.
-ALLOWED_PARAMS = {
-    "tone",            # e.g. "casual", "formal", "inspirational"
-    "audience",        # e.g. "startup founders"
-    "keywords",        # list[str] — SEO keywords requested by the user
-    "word_count",      # int — approximate target length
-    "length",          # "short" | "medium" | "long" when no number is given
-    "num_variants",    # int — e.g. 3 LinkedIn post options
-    "n_parts",         # int — number of parts in a series
-    "style",           # image style, e.g. "flat illustration", "photorealistic"
-    "aspect_ratio",    # e.g. "16:9", "1:1"
-    "platform_target", # where an image will be used, e.g. "blog_header", "linkedin"
-    "include_stats",   # bool — user explicitly asked for data/statistics
-    "change_request",  # str — short summary of what a refine should change
-}
+from contentalchemy.core.models import (
+    ALLOWED_PARAMS,
+    ARTIFACT_PREFIX,
+    NO_CONTENT_INTENTS,
+    ArtifactType,
+    Intent,
+    Step,
+    check_artifact_id,
+    check_plan_order,
+)
 
 
 class StrictModel(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
-
-def _check_plan_order(plan: list[str]) -> None:
-    if len(plan) != len(set(plan)):
-        raise ValueError(f"plan has duplicate steps: {plan}")
-    if [STEP_ORDER[s] for s in plan] != sorted(STEP_ORDER[s] for s in plan):
-        raise ValueError(f"plan steps must be in canonical order {list(STEP_ORDER)}: {plan}")
-
-
-def _check_artifact_id(value: str | None) -> str | None:
-    if value is not None and not ARTIFACT_ID_RE.match(value):
-        raise ValueError(f"artifact id '{value}' must look like blog_1 / linkedin_2 / image_1 / research_1")
-    return value
 
 
 # --------------------------------------------------------------------------- #
@@ -177,7 +116,7 @@ class ExistingArtifact(StrictModel):
     @field_validator("id")
     @classmethod
     def _valid_id(cls, v: str) -> str:
-        return _check_artifact_id(v)
+        return check_artifact_id(v)
 
     @model_validator(mode="after")
     def _prefix_matches_type(self) -> "ExistingArtifact":
@@ -212,12 +151,12 @@ class ExpectedRoute(StrictModel):
     @field_validator("target_artifact_id", "source_artifact_id")
     @classmethod
     def _valid_ids(cls, v: str | None) -> str | None:
-        return _check_artifact_id(v)
+        return check_artifact_id(v)
 
     @model_validator(mode="after")
     def _consistency(self) -> "ExpectedRoute":
         for p in [self.plan, *self.alternative_plans]:
-            _check_plan_order(p)
+            check_plan_order(p)
 
         unknown = set(self.params) - ALLOWED_PARAMS
         if unknown:
@@ -348,9 +287,9 @@ class TurnExpectation(StrictModel):
     @model_validator(mode="after")
     def _ids(self) -> "TurnExpectation":
         for v in [self.target_artifact_id, self.source_artifact_id, *self.produces, *self.modifies, *self.unchanged]:
-            _check_artifact_id(v)
+            check_artifact_id(v)
         if self.plan is not None:
-            _check_plan_order(self.plan)
+            check_plan_order(self.plan)
         if self.intent == "refine" and not self.target_artifact_id:
             raise ValueError("refine turn needs target_artifact_id")
         if self.target_artifact_id and self.target_artifact_id not in self.modifies:

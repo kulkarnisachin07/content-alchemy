@@ -11,14 +11,15 @@ Capstone project for Interview Kickstart "Applied Agentic AI for SWEs": a multi-
 - **Phase:** Planning complete. Evaluation datasets created (`evals/`): 3 brand profiles, 37 router cases, 9 guardrail cases, 9 multi-turn conversations, validated by `evals/schema.py`.
 - **Build approach:** small testable steps, one commit each (A. Foundation → B. Router → C. LangGraph skeleton → D. Agents → E. Fallbacks → F. UI/deploy → G. Quality).
 - **Done:** Milestone A — package skeleton (`src/contentalchemy`), settings from `.env` (`core/config.py`), `LLMClient` interface + `OpenAIClient` with per-call logging of provider/latency/tokens/cost.
-- **Next step:** B4 — move `Intent`/`Step` from `evals/schema.py` into `src/contentalchemy/core/models.py`.
+- **Done:** B4 — shared vocabulary (`Intent`, `Step`, `ArtifactType`, `ALLOWED_PARAMS`, plan/id checks) lives in `src/contentalchemy/core/models.py`; `evals/schema.py` imports it.
+- **Next step:** B5 — Query Handler as a plain function (message + context → structured route), with `scripts/route.py`.
 - **Deferred datasets:** content benchmarks and mock API fixtures — create once agent output formats are fixed in Phase 2.
 
 ## Environment
 - Python 3.14, project virtualenv at `.venv/` (`.venv/bin/python`). Dependencies are declared in `pyproject.toml`; install with `.venv/bin/python -m pip install -r requirements.txt` (editable + dev).
 - Run tests: `.venv/bin/python -m pytest -q`. Check keys: `.venv/bin/python scripts/check_config.py`. One live LLM call: `.venv/bin/python scripts/try_llm.py "prompt"`.
 - Validate datasets after any edit: `.venv/bin/python evals/validate.py`
-- The intent/step/artifact vocabulary in `evals/schema.py` is the draft for the app; move shared models to `src/core/models.py` in Phase 2.
+- The intent/step/artifact vocabulary is defined once in `src/contentalchemy/core/models.py`; `evals/schema.py` imports it. Change it there, then rerun both pytest and `evals/validate.py`.
 
 ## Core decisions (so far)
 - Orchestration: **LangGraph** — planner/dispatcher pattern; Query Handler produces a `plan`, conditional edges route, parallel fan-out via `Send`.
