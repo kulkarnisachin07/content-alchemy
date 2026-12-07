@@ -1,0 +1,153 @@
+"""QueryHandler tests with a scripted fake LLM — no network calls."""
+
+import pytest
+
+from contentalchemy.agents.query_handler import (
+    FALLBACK_REPLY,
+    QueryHandler,
+    build_user_prompt,
+    find_problems,
+)
+from contentalchemy.core.models import ArtifactRef, RouteContext, RouteParams, RoutePlan
+from contentalchemy.integrations.base import LLMClient, StructuredOutputError, StructuredResponse
+
+
+class FakeLLM(LLMClient):
+    """Returns pre-scripted answers in order; an Exception in the script is raised."""
+
+    provider = "fake"
+
+    def __init__(self, *answers):
+        self.answers = list(answers)
+        self.prompts = []
+
+    def complete(self, prompt, system=None):
+        raise NotImplementedError
+
+    def complete_structured(self, prompt, schema, system=None):
+        self.prompts.append(prompt)
+        answer = self.answers.pop(0)
+        if isinstance(answer, Exception):
+            raise answer
+        return StructuredResponse[schema](
+            text="", parsed=answer, provider="fake", model="fake",
+            input_tokens=100, output_tokens=20, latency_ms=5.0, cost_usd=0.001,
+        )
+
+
+BLOG_CONTEXT = RouteContext(artifacts=[ArtifactRef(id="blog_1", type="blog", title="Cold Brew Guide")])
+
+
+def blog_route(**overrides) -> RoutePlan:
+    fields = {"intent": "blog", "plan": ["research", "strategist", "blog"], "topic": "cold brew"}
+    return RoutePlan(**(fields | overrides))
+
+
+# --- happy path ------------------------------------------------------------- #
+
+def test_valid_route_is_returned_on_first_attempt():
+    result = QueryHandler(FakeLLM(blog_route())).route("Write a blog about cold brew")
+
+    assert result.route.intent == "blog"
+    assert result.attempts == 1
+    assert not result.fell_back
+    assert result.cost_usd == pytest.approx(0.001)
+
+
+def test_out_of_order_plan_is_fixed_without_a_retry():
+    llm = FakeLLM(blog_route(plan=["blog", "research", "strategist", "blog"]))
+    result = QueryHandler(llm).route("Write a blog about cold brew")
+
+    assert result.route.plan == ["research", "strategist", "blog"]
+    assert result.attempts == 1
+
+
+def test_word_count_overrides_vague_length():
+    llm = FakeLLM(blog_route(params=RouteParams(word_count=1200, length="long")))
+    params = QueryHandler(llm).route("A 1200-word blog on cold brew").route.params
+    assert params.word_count == 1200
+    assert params.length is None
+
+
+def test_no_content_intent_gets_an_empty_plan():
+    llm = FakeLLM(RoutePlan(intent="chat", plan=["linkedin"], reply="Hi! I can help with..."))
+    result = QueryHandler(llm).route("Hello!")
+    assert result.route.plan == []
+
+
+# --- retry and fallback ----------------------------------------------------- #
+
+def test_invalid_route_is_retried_with_feedback():
+    bad = RoutePlan(intent="refine", plan=["blog"])  # missing target_artifact_id
+    good = RoutePlan(intent="refine", plan=["blog"], target_artifact_id="blog_1")
+    llm = FakeLLM(bad, good)
+
+    result = QueryHandler(llm).route("Make it shorter", BLOG_CONTEXT)
+
+    assert result.attempts == 2
+    assert result.route.target_artifact_id == "blog_1"
+    assert "broke these rules" in llm.prompts[1]
+    assert "target_artifact_id" in llm.prompts[1]
+    assert result.cost_usd == pytest.approx(0.002)  # both calls are counted
+
+
+def test_falls_back_to_clarify_after_max_attempts():
+    bad = RoutePlan(intent="refine", plan=["blog"])
+    result = QueryHandler(FakeLLM(bad, bad)).route("Make it shorter", BLOG_CONTEXT)
+
+    assert result.fell_back
+    assert result.route.intent == "clarify"
+    assert result.route.reply == FALLBACK_REPLY
+    assert result.problems  # explains why
+
+
+def test_model_refusal_counts_as_a_failed_attempt():
+    llm = FakeLLM(StructuredOutputError("I can't help with that"), blog_route())
+    result = QueryHandler(llm).route("Write a blog about cold brew")
+    assert result.attempts == 2
+    assert result.route.intent == "blog"
+
+
+# --- rule checks ------------------------------------------------------------ #
+
+@pytest.mark.parametrize("route, expected_problem", [
+    (RoutePlan(intent="blog", plan=[], topic="x"), "non-empty plan"),
+    (RoutePlan(intent="blog", plan=["linkedin"], topic="x"), "must include 'blog'"),
+    (RoutePlan(intent="blog", plan=["research", "strategist", "blog"]), "topic"),
+    (RoutePlan(intent="clarify", plan=[]), "needs a reply"),
+    (RoutePlan(intent="multi", plan=["linkedin"], topic="x"), "two outputs"),
+    (RoutePlan(intent="series", plan=["research", "strategist", "blog"], topic="x"), "n_parts"),
+    (RoutePlan(intent="refine", plan=["blog"], target_artifact_id="blog_9"), "not one of the existing"),
+    (RoutePlan(intent="linkedin", plan=["linkedin"], source_artifact_id="blog_7"), "not one of the existing"),
+    (blog_route(target_artifact_id="blog_1"), "only for refine"),
+])
+def test_rule_violations_are_reported(route, expected_problem):
+    problems = find_problems(route, BLOG_CONTEXT)
+    assert any(expected_problem in p for p in problems), problems
+
+
+@pytest.mark.parametrize("route", [
+    blog_route(),
+    RoutePlan(intent="linkedin", plan=["linkedin"], source_artifact_id="blog_1"),  # repurpose
+    RoutePlan(intent="refine", plan=["blog"], target_artifact_id="blog_1"),
+    RoutePlan(intent="series", plan=["research", "strategist", "blog"], topic="x", params=RouteParams(n_parts=3)),
+    RoutePlan(intent="refuse", plan=[], reply="I can't write fake reviews, but..."),
+])
+def test_valid_routes_have_no_problems(route):
+    assert find_problems(route, BLOG_CONTEXT) == []
+
+
+# --- prompt building -------------------------------------------------------- #
+
+def test_user_prompt_lists_artifacts_history_and_message():
+    context = RouteContext(prior_messages=["Write a blog on cold brew"], artifacts=BLOG_CONTEXT.artifacts)
+    prompt = build_user_prompt("Make it shorter", context)
+
+    assert 'blog_1 (blog): "Cold Brew Guide"' in prompt
+    assert "- Write a blog on cold brew" in prompt
+    assert '"""\nMake it shorter\n"""' in prompt
+
+
+def test_user_prompt_with_empty_context_says_none():
+    prompt = build_user_prompt("Hi", RouteContext())
+    assert prompt.count("- none") == 2

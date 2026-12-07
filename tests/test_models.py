@@ -8,6 +8,7 @@ from contentalchemy.core.models import (
     STEP_ORDER,
     ArtifactType,
     Intent,
+    RoutePlan,
     Step,
     check_artifact_id,
     check_plan_order,
@@ -61,3 +62,14 @@ def test_valid_artifact_ids_pass(artifact_id):
 def test_invalid_artifact_ids_fail(artifact_id):
     with pytest.raises(ValueError):
         check_artifact_id(artifact_id)
+
+
+# --- RoutePlan works with OpenAI structured outputs -------------------------- #
+
+def test_route_plan_converts_to_a_strict_json_schema():
+    # Strict mode rejects free-form dicts etc.; this catches such a field early.
+    from openai.lib._pydantic import to_strict_json_schema  # private helper, used only in tests
+
+    schema = to_strict_json_schema(RoutePlan)
+    assert schema["additionalProperties"] is False
+    assert set(schema["required"]) == set(RoutePlan.model_fields)

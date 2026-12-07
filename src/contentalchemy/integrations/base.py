@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 from abc import ABC, abstractmethod
+from typing import Generic, TypeVar
 
 from pydantic import BaseModel
 
@@ -17,6 +18,10 @@ logger = logging.getLogger("contentalchemy.llm")
 
 class ProviderNotConfiguredError(RuntimeError):
     """Raised when a provider is used without its API key."""
+
+
+class StructuredOutputError(RuntimeError):
+    """Raised when the model refuses or returns no parsable structured output."""
 
 
 class LLMResponse(BaseModel):
@@ -29,12 +34,28 @@ class LLMResponse(BaseModel):
     cost_usd: float | None = None  # None when the model's price is unknown
 
 
+T = TypeVar("T", bound=BaseModel)
+
+
+class StructuredResponse(LLMResponse, Generic[T]):
+    """An LLM reply parsed into a Pydantic model, plus the usual usage metadata."""
+
+    parsed: T
+
+
 class LLMClient(ABC):
     provider: str
 
     @abstractmethod
     def complete(self, prompt: str, system: str | None = None) -> LLMResponse:
         """Send one prompt and return the reply plus usage metadata."""
+
+    @abstractmethod
+    def complete_structured(self, prompt: str, schema: type[T], system: str | None = None) -> StructuredResponse[T]:
+        """Send one prompt and return the reply parsed into `schema`.
+
+        Raises StructuredOutputError if the model refuses or returns nothing usable.
+        """
 
 
 def log_call(response: LLMResponse) -> None:

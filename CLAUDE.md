@@ -12,7 +12,9 @@ Capstone project for Interview Kickstart "Applied Agentic AI for SWEs": a multi-
 - **Build approach:** small testable steps, one commit each (A. Foundation → B. Router → C. LangGraph skeleton → D. Agents → E. Fallbacks → F. UI/deploy → G. Quality).
 - **Done:** Milestone A — package skeleton (`src/contentalchemy`), settings from `.env` (`core/config.py`), `LLMClient` interface + `OpenAIClient` with per-call logging of provider/latency/tokens/cost.
 - **Done:** B4 — shared vocabulary (`Intent`, `Step`, `ArtifactType`, `ALLOWED_PARAMS`, plan/id checks) lives in `src/contentalchemy/core/models.py`; `evals/schema.py` imports it.
-- **Next step:** B5 — Query Handler as a plain function (message + context → structured route), with `scripts/route.py`.
+- **Done:** B5 — `agents/query_handler.py`: `QueryHandler.route(message, context)` → `RouteResult` via OpenAI structured output (`LLMClient.complete_structured`) into `RoutePlan`; deterministic normalisation, rule checks, one retry with feedback, fallback to `clarify`. Try it: `.venv/bin/python scripts/route.py "message" [--artifact id:type:title] [--prior "msg"]`.
+- **Known issue (tune in B6):** the router sometimes invents params the user didn't state (e.g. `tone: informative`).
+- **Next step:** B6 — router eval runner over `router_cases.yaml` + `guardrail_cases.yaml`, printing accuracy.
 - **Deferred datasets:** content benchmarks and mock API fixtures — create once agent output formats are fixed in Phase 2.
 
 ## Environment

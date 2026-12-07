@@ -3,11 +3,20 @@
 from __future__ import annotations
 
 import time
+from typing import Any
 
 from openai import OpenAI
 
 from contentalchemy.core.config import Settings, get_settings
-from contentalchemy.integrations.base import LLMClient, LLMResponse, ProviderNotConfiguredError, log_call
+from contentalchemy.integrations.base import (
+    T,
+    LLMClient,
+    LLMResponse,
+    ProviderNotConfiguredError,
+    StructuredOutputError,
+    StructuredResponse,
+    log_call,
+)
 
 # USD per 1M tokens: (input, output). Check https://openai.com/api/pricing
 # when changing models — prices here only feed cost estimates in the logs.
@@ -39,26 +48,54 @@ class OpenAIClient(LLMClient):
         self._sdk = sdk_client  # injectable so tests never hit the network
 
     def complete(self, prompt: str, system: str | None = None) -> LLMResponse:
-        messages = []
-        if system:
-            messages.append({"role": "system", "content": system})
-        messages.append({"role": "user", "content": prompt})
-
         start = time.perf_counter()
-        completion = self._sdk.chat.completions.create(model=self.model, messages=messages)
+        completion = self._sdk.chat.completions.create(model=self.model, messages=_messages(prompt, system))
         latency_ms = (time.perf_counter() - start) * 1000
 
-        usage = completion.usage
-        input_tokens = usage.prompt_tokens if usage else 0
-        output_tokens = usage.completion_tokens if usage else 0
         response = LLMResponse(
             text=completion.choices[0].message.content or "",
-            provider=self.provider,
-            model=self.model,
-            input_tokens=input_tokens,
-            output_tokens=output_tokens,
-            latency_ms=latency_ms,
-            cost_usd=estimate_cost(self.model, input_tokens, output_tokens),
+            **self._usage_fields(completion, latency_ms),
         )
         log_call(response)
         return response
+
+    def complete_structured(self, prompt: str, schema: type[T], system: str | None = None) -> StructuredResponse[T]:
+        start = time.perf_counter()
+        # `parse` sends `schema` as a strict JSON schema, so the reply is
+        # guaranteed to have the right fields/types — and parses it for us.
+        completion = self._sdk.chat.completions.parse(
+            model=self.model, messages=_messages(prompt, system), response_format=schema
+        )
+        latency_ms = (time.perf_counter() - start) * 1000
+
+        message = completion.choices[0].message
+        if message.parsed is None:
+            raise StructuredOutputError(message.refusal or "model returned no structured output")
+        response = StructuredResponse[schema](
+            text=message.content or "",
+            parsed=message.parsed,
+            **self._usage_fields(completion, latency_ms),
+        )
+        log_call(response)
+        return response
+
+    def _usage_fields(self, completion: Any, latency_ms: float) -> dict[str, Any]:
+        usage = completion.usage
+        input_tokens = usage.prompt_tokens if usage else 0
+        output_tokens = usage.completion_tokens if usage else 0
+        return {
+            "provider": self.provider,
+            "model": self.model,
+            "input_tokens": input_tokens,
+            "output_tokens": output_tokens,
+            "latency_ms": latency_ms,
+            "cost_usd": estimate_cost(self.model, input_tokens, output_tokens),
+        }
+
+
+def _messages(prompt: str, system: str | None) -> list[dict[str, str]]:
+    messages = []
+    if system:
+        messages.append({"role": "system", "content": system})
+    messages.append({"role": "user", "content": prompt})
+    return messages

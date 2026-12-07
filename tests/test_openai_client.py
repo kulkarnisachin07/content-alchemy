@@ -4,9 +4,10 @@ import logging
 from types import SimpleNamespace
 
 import pytest
+from pydantic import BaseModel
 
 from contentalchemy.core.config import Settings
-from contentalchemy.integrations.base import ProviderNotConfiguredError
+from contentalchemy.integrations.base import ProviderNotConfiguredError, StructuredOutputError
 from contentalchemy.integrations.openai_client import OpenAIClient, estimate_cost
 
 
@@ -23,6 +24,23 @@ class FakeCompletions:
     def create(self, **kwargs):
         self.calls.append(kwargs)
         return self._reply
+
+    def parse(self, **kwargs):
+        """Mimics `chat.completions.parse`: message.parsed holds the model instance."""
+        self.calls.append(kwargs)
+        return self._reply
+
+
+class Tagline(BaseModel):
+    text: str
+    words: int
+
+
+def make_parse_fake(parsed, refusal=None) -> FakeCompletions:
+    fake = FakeCompletions(text='{"text": "Brew bold", "words": 2}')
+    fake._reply.choices[0].message.parsed = parsed
+    fake._reply.choices[0].message.refusal = refusal
+    return fake
 
 
 def make_client(fake: FakeCompletions, model="gpt-5-mini") -> OpenAIClient:
@@ -78,3 +96,21 @@ def test_missing_api_key_raises(monkeypatch):
     monkeypatch.delenv("OPENAI_API_KEY", raising=False)
     with pytest.raises(ProviderNotConfiguredError):
         OpenAIClient(settings=Settings(_env_file=None))
+
+
+# --- structured output ------------------------------------------------------ #
+
+def test_complete_structured_returns_parsed_model():
+    fake = make_parse_fake(Tagline(text="Brew bold", words=2))
+    response = make_client(fake).complete_structured("A tagline", Tagline, system="Be brief.")
+
+    assert response.parsed == Tagline(text="Brew bold", words=2)
+    assert fake.calls[0]["response_format"] is Tagline
+    assert fake.calls[0]["messages"][0]["role"] == "system"
+    assert response.input_tokens == 12 and response.cost_usd is not None
+
+
+def test_complete_structured_raises_on_refusal():
+    fake = make_parse_fake(parsed=None, refusal="I can't help with that.")
+    with pytest.raises(StructuredOutputError, match="can't help"):
+        make_client(fake).complete_structured("Something bad", Tagline)

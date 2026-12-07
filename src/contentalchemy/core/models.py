@@ -1,4 +1,4 @@
-"""Shared vocabulary for routing and artifacts.
+"""Shared vocabulary and models for routing and artifacts.
 
 Used by the app (Query Handler, workflow) and by the eval datasets
 (`evals/schema.py`), so both always agree on the same intents and steps.
@@ -7,7 +7,9 @@ Used by the app (Query Handler, workflow) and by the eval datasets
 from __future__ import annotations
 
 import re
-from typing import Literal
+from typing import Any, Literal
+
+from pydantic import BaseModel, Field
 
 Intent = Literal[
     "research",  # research report only
@@ -48,21 +50,60 @@ ARTIFACT_PREFIX: dict[str, str] = {
 }
 ARTIFACT_ID_RE = re.compile(r"^(research|blog|linkedin|image)_\d+$")
 
-# Parameters the Query Handler is allowed to extract.
-ALLOWED_PARAMS = {
-    "tone",            # e.g. "casual", "formal", "inspirational"
-    "audience",        # e.g. "startup founders"
-    "keywords",        # list[str] — SEO keywords requested by the user
-    "word_count",      # int — approximate target length
-    "length",          # "short" | "medium" | "long" when no number is given
-    "num_variants",    # int — e.g. 3 LinkedIn post options
-    "n_parts",         # int — number of parts in a series
-    "style",           # image style, e.g. "flat illustration", "photorealistic"
-    "aspect_ratio",    # e.g. "16:9", "1:1"
-    "platform_target", # where an image will be used, e.g. "blog_header", "linkedin"
-    "include_stats",   # bool — user explicitly asked for data/statistics
-    "change_request",  # str — short summary of what a refine should change
-}
+
+
+class RouteParams(BaseModel):
+    """Parameters the Query Handler may extract. `None` means "not mentioned"."""
+
+    tone: str | None = Field(None, description='e.g. "casual", "formal", "inspirational"')
+    audience: str | None = Field(None, description='e.g. "startup founders"')
+    keywords: list[str] | None = Field(None, description="SEO keywords the user explicitly asked for")
+    word_count: int | None = Field(None, description="Target length when the user gives a number")
+    length: Literal["short", "medium", "long"] | None = Field(None, description="Target length when no number is given")
+    num_variants: int | None = Field(None, description="Number of alternative versions, e.g. 3 LinkedIn posts")
+    n_parts: int | None = Field(None, description="Number of parts in a content series")
+    style: str | None = Field(None, description='Image style, e.g. "flat illustration", "photorealistic"')
+    aspect_ratio: str | None = Field(None, description='e.g. "16:9", "1:1"')
+    platform_target: str | None = Field(None, description='Where an image will be used, e.g. "blog_header", "linkedin"')
+    include_stats: bool | None = Field(None, description="True only if the user explicitly asked for data/statistics")
+    change_request: str | None = Field(None, description="For refine: short summary of what should change")
+
+    def provided(self) -> dict[str, Any]:
+        """Only the parameters that were actually extracted."""
+        return self.model_dump(exclude_none=True)
+
+
+# Parameter names the Query Handler is allowed to extract.
+ALLOWED_PARAMS = frozenset(RouteParams.model_fields)
+
+
+class ArtifactRef(BaseModel):
+    """A piece of content that already exists in the session."""
+
+    id: str
+    type: ArtifactType
+    title: str
+
+
+class RouteContext(BaseModel):
+    """What the router knows besides the new message."""
+
+    prior_messages: list[str] = Field(default_factory=list, description="Earlier user messages, oldest first")
+    artifacts: list[ArtifactRef] = Field(default_factory=list)
+
+
+class RoutePlan(BaseModel):
+    """The Query Handler's decision for one user message."""
+
+    intent: Intent
+    plan: list[Step] = Field(description="Agents to run, in canonical order; empty for chat/clarify/refuse")
+    topic: str | None = Field(None, description="Short topic of the requested content; null when there is none")
+    params: RouteParams = Field(default_factory=RouteParams)
+    target_artifact_id: str | None = Field(None, description="For refine: id of the artifact to change")
+    source_artifact_id: str | None = Field(None, description="Existing artifact used as input, e.g. blog_1 -> LinkedIn post")
+    reply: str | None = Field(
+        None, description="For chat/clarify/refuse: the message to show the user; null otherwise"
+    )
 
 
 def check_plan_order(plan: list[str]) -> None:
