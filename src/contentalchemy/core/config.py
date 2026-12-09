@@ -43,6 +43,9 @@ class Settings(BaseSettings):
     # Model choices
     openai_model: str = "gpt-5-mini"
 
+    # Where chat sessions are saved (LangGraph SQLite checkpointer), relative to the project root
+    sessions_db: str = "data/sessions.sqlite"
+
     def configured_keys(self) -> dict[str, bool]:
         """Map each API-key field to whether it has a non-empty value."""
         result = {}
