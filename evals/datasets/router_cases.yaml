@@ -192,7 +192,9 @@ cases:
       source_artifact_id: blog_1
       params:
         platform_target: blog_header
-        aspect_ratio: "16:9"
+    notes: >
+      No aspect_ratio expected: the user never states one, and the router only
+      extracts what is said. Picking 16:9 for a header is the image agent's job.
 
   - id: rt_014
     category: image
@@ -389,7 +391,10 @@ cases:
       plan: [image]
       target_artifact_id: image_1
       params:
-        style: "minimal"
+        change_request: "minimal"
+    notes: >
+      An edit to an existing image goes in change_request (it reaches the image
+      agent either way); style is for describing a new image.
 
   - id: rt_031
     category: refine
