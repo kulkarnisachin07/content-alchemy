@@ -1,9 +1,12 @@
 """LangGraph workflow with stub agents and a fake router LLM — no network calls."""
 
+import threading
+
 import pytest
 from fakes import RoutingLLM
 
 from contentalchemy.agents.query_handler import QueryHandler
+from contentalchemy.agents.stubs import default_agents
 from contentalchemy.core.models import RouteParams, RoutePlan
 from contentalchemy.workflow.graph import build_graph
 from contentalchemy.workflow.state import (
@@ -82,8 +85,44 @@ def test_research_request_ends_with_a_report_artifact():
 
 def test_multi_format_creates_one_artifact_per_format():
     state, visited, _ = run("Do everything on oat milk")
-    assert visited == ["router", "research", "strategist", "blog", "linkedin", "image", "respond"]
+    assert visited[:3] == ["router", "research", "strategist"]
+    assert set(visited[3:6]) == {"blog", "linkedin", "image"}  # parallel: any finishing order
+    assert visited[6:] == ["respond"]
     assert set(state["artifacts"]) == {"blog_1", "linkedin_1", "image_1"}
+    # reply lists them in a fixed order whatever order the writers finished in
+    assert [line.split()[2] for line in reply(state).splitlines()] == ["blog_1", "linkedin_1", "image_1"]
+    assert state["pending"] == []
+
+
+def test_writers_run_in_parallel():
+    """Each writer waits until all three have started. Run one after another,
+    the first would wait forever (the barrier times out and the test fails)."""
+    barrier = threading.Barrier(3, timeout=5)
+
+    def waiting_writer(step):
+        stub = default_agents()[step]
+
+        def write(state):
+            barrier.wait()
+            return stub(state)
+        return write
+
+    agents = {step: waiting_writer(step) for step in ("blog", "linkedin", "image")}
+    graph = build_graph(QueryHandler(RoutingLLM(ROUTES)), agents=agents)
+    state = graph.invoke({"messages": [ChatMessage(role="user", content="Do everything on oat milk")]})
+    assert set(state["artifacts"]) == {"blog_1", "linkedin_1", "image_1"}
+
+
+def test_writers_after_research_see_the_brief():
+    seen = {}
+
+    def spy_blog(state):
+        seen["brief"] = state.get("brief")
+        return default_agents()["blog"](state)
+
+    graph = build_graph(QueryHandler(RoutingLLM(ROUTES)), agents={"blog": spy_blog})
+    graph.invoke({"messages": [ChatMessage(role="user", content="Write a blog on cold brew")]})
+    assert seen["brief"] is not None and seen["brief"].topic == "cold brew"
 
 
 def test_series_writes_n_parts_and_variants_write_n_posts():

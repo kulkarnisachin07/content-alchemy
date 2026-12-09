@@ -1,15 +1,23 @@
 """The ContentAlchemy LangGraph workflow.
 
-    START -> router -> dispatch -> research -> dispatch -> strategist -> ... -> respond -> END
-                          \\______________________________________________/
-                                    (no plan: chat / clarify / refuse)
+    START -> router -> dispatch -> research -> dispatch -> strategist -> dispatch ─┬─> blog ─────┐
+                          │                                                         ├─> linkedin ─┼─> respond -> END
+                          │                                                         └─> image ────┘
+                          └─> respond   (no plan: chat / clarify / refuse)
 
 The router turns the latest user message into a RoutePlan; its `plan` becomes
-`pending`. After the router and after every agent, `dispatch` sends the graph
-to `pending[0]`, or to `respond` once nothing is left. Each agent removes its
-own step from `pending`.
+`pending`. After the router and after each prep step, `dispatch` looks at
+`pending`:
 
-Steps run one after another for now; writers fan out in parallel in C2.
+* a prep step first (research, strategist): run it next; it removes itself
+  from `pending`, and dispatch runs again. Prep steps run in order because
+  each needs the one before (the strategist briefs from the research).
+* only writers left (blog, linkedin, image): fan out with one `Send` per
+  writer. They run in parallel in one superstep; `respond` waits for all.
+* nothing left: respond.
+
+Writers never touch `pending` (parallel nodes may not all write a plain
+field); `respond` clears it.
 """
 
 from __future__ import annotations
@@ -17,15 +25,18 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from langgraph.graph import END, START, StateGraph
+from langgraph.types import Send
 
 from contentalchemy.agents.query_handler import QueryHandler
-from contentalchemy.core.models import STEP_ORDER, RouteContext, Step
+from contentalchemy.core.models import ARTIFACT_PREFIX, STEP_ORDER, RouteContext, Step
 from contentalchemy.workflow.state import ChatMessage, ContentState, UsageEntry
 
 Agent = Callable[[ContentState], dict]
 
 MAX_PRIOR_MESSAGES = 6  # earlier user messages the router sees; enough to resolve "it"
 STEPS: list[Step] = list(STEP_ORDER)
+PREP_STEPS: tuple[Step, ...] = ("research", "strategist")
+WRITER_STEPS: tuple[Step, ...] = ("blog", "linkedin", "image")
 
 
 def build_graph(handler: QueryHandler, agents: dict[Step, Agent] | None = None, checkpointer=None):
@@ -36,13 +47,17 @@ def build_graph(handler: QueryHandler, agents: dict[Step, Agent] | None = None, 
     graph = StateGraph(ContentState)
 
     graph.add_node("router", make_router_node(handler))
-    for step in STEPS:
+    for step in PREP_STEPS:
         graph.add_node(step, _consume_step(step, agents[step]))
+    for step in WRITER_STEPS:
+        graph.add_node(step, agents[step])
     graph.add_node("respond", respond)
 
     graph.add_edge(START, "router")
-    for node in ("router", *STEPS):
+    for node in ("router", *PREP_STEPS):
         graph.add_conditional_edges(node, dispatch, [*STEPS, "respond"])
+    for step in WRITER_STEPS:
+        graph.add_edge(step, "respond")  # respond runs once, after every writer sent has finished
     graph.add_edge("respond", END)
     return graph.compile(checkpointer=checkpointer)
 
@@ -75,14 +90,19 @@ def make_router_node(handler: QueryHandler) -> Agent:
     return router
 
 
-def dispatch(state: ContentState) -> str:
-    """Conditional edge: the next plan step, or respond when the plan is done."""
+def dispatch(state: ContentState) -> str | list[Send]:
+    """Conditional edge: the next prep step, all writers in parallel, or respond."""
     pending = state.get("pending", [])
-    return pending[0] if pending else "respond"
+    if not pending:
+        return "respond"
+    if pending[0] in PREP_STEPS:
+        return pending[0]
+    # Plans are in canonical order, so once the first pending step is a writer, all are.
+    return [Send(step, state) for step in pending]
 
 
 def _consume_step(step: Step, agent: Agent) -> Agent:
-    """Run the agent, then mark its step done so dispatch moves on."""
+    """Run a prep agent, then mark its step done so dispatch moves on."""
 
     def node(state: ContentState) -> dict:
         update = agent(state)
@@ -100,9 +120,18 @@ def respond(state: ContentState) -> dict:
     else:
         artifacts = state.get("artifacts", {})
         lines = []
-        for artifact_id in state.get("changed", []):
+        for artifact_id in sorted(state.get("changed", []), key=_display_order):
             a = artifacts[artifact_id]
             verb = "Created" if a.latest.version == 1 else f"Updated to v{a.latest.version}:"
             lines.append(f"- {verb} {a.id} ({a.type.replace('_', ' ')}): {a.title}")
         text = "\n".join(lines) if lines else "Done, but nothing new was produced."
-    return {"messages": [ChatMessage(role="assistant", content=text)]}
+    return {"messages": [ChatMessage(role="assistant", content=text)], "pending": []}
+
+
+_PREFIX_ORDER = {prefix: n for n, prefix in enumerate(ARTIFACT_PREFIX.values())}
+
+
+def _display_order(artifact_id: str) -> tuple[int, int]:
+    """research, blog, linkedin, image; then by number. Parallel writers finish in any order."""
+    prefix, number = artifact_id.rsplit("_", 1)
+    return _PREFIX_ORDER[prefix], int(number)
