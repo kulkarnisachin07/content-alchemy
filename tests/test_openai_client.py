@@ -114,3 +114,18 @@ def test_complete_structured_raises_on_refusal():
     fake = make_parse_fake(parsed=None, refusal="I can't help with that.")
     with pytest.raises(StructuredOutputError, match="can't help"):
         make_client(fake).complete_structured("Something bad", Tagline)
+
+
+def test_temperature_is_sent_only_when_set():
+    fake = FakeCompletions()
+    client = make_client(fake)
+    client.complete("Hi")
+    client.complete("Hi", temperature=0)
+    assert "temperature" not in fake.calls[0]  # provider default; gpt-5 rejects others
+    assert fake.calls[1]["temperature"] == 0
+
+
+def test_complete_structured_passes_temperature():
+    fake = make_parse_fake(Tagline(text="Brew bold", words=2))
+    make_client(fake).complete_structured("A tagline", Tagline, temperature=0)
+    assert fake.calls[0]["temperature"] == 0

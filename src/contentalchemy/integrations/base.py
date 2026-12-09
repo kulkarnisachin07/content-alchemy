@@ -47,11 +47,17 @@ class LLMClient(ABC):
     provider: str
 
     @abstractmethod
-    def complete(self, prompt: str, system: str | None = None) -> LLMResponse:
-        """Send one prompt and return the reply plus usage metadata."""
+    def complete(self, prompt: str, system: str | None = None, temperature: float | None = None) -> LLMResponse:
+        """Send one prompt and return the reply plus usage metadata.
+
+        temperature=None uses the provider's default. Routing and scoring pass 0
+        for repeatable answers; writers can pass a higher value.
+        """
 
     @abstractmethod
-    def complete_structured(self, prompt: str, schema: type[T], system: str | None = None) -> StructuredResponse[T]:
+    def complete_structured(
+        self, prompt: str, schema: type[T], system: str | None = None, temperature: float | None = None
+    ) -> StructuredResponse[T]:
         """Send one prompt and return the reply parsed into `schema`.
 
         Raises StructuredOutputError if the model refuses or returns nothing usable.

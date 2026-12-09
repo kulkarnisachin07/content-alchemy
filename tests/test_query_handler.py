@@ -20,12 +20,14 @@ class FakeLLM(LLMClient):
     def __init__(self, *answers):
         self.answers = list(answers)
         self.prompts = []
+        self.temperatures = []
 
     def complete(self, prompt, system=None):
         raise NotImplementedError
 
-    def complete_structured(self, prompt, schema, system=None):
+    def complete_structured(self, prompt, schema, system=None, temperature=None):
         self.prompts.append(prompt)
+        self.temperatures.append(temperature)
         answer = self.answers.pop(0)
         if isinstance(answer, Exception):
             raise answer
@@ -52,6 +54,12 @@ def test_valid_route_is_returned_on_first_attempt():
     assert result.attempts == 1
     assert not result.fell_back
     assert result.cost_usd == pytest.approx(0.001)
+
+
+def test_router_asks_for_repeatable_answers():
+    llm = FakeLLM(blog_route())
+    QueryHandler(llm).route("Write a blog about cold brew")
+    assert llm.temperatures == [0.0]
 
 
 def test_out_of_order_plan_is_fixed_without_a_retry():

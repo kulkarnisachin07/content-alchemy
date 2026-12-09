@@ -47,9 +47,11 @@ class OpenAIClient(LLMClient):
             sdk_client = OpenAI(api_key=settings.openai_api_key.get_secret_value())
         self._sdk = sdk_client  # injectable so tests never hit the network
 
-    def complete(self, prompt: str, system: str | None = None) -> LLMResponse:
+    def complete(self, prompt: str, system: str | None = None, temperature: float | None = None) -> LLMResponse:
         start = time.perf_counter()
-        completion = self._sdk.chat.completions.create(model=self.model, messages=_messages(prompt, system))
+        completion = self._sdk.chat.completions.create(
+            model=self.model, messages=_messages(prompt, system), **_sampling(temperature)
+        )
         latency_ms = (time.perf_counter() - start) * 1000
 
         response = LLMResponse(
@@ -59,12 +61,15 @@ class OpenAIClient(LLMClient):
         log_call(response)
         return response
 
-    def complete_structured(self, prompt: str, schema: type[T], system: str | None = None) -> StructuredResponse[T]:
+    def complete_structured(
+        self, prompt: str, schema: type[T], system: str | None = None, temperature: float | None = None
+    ) -> StructuredResponse[T]:
         start = time.perf_counter()
         # `parse` sends `schema` as a strict JSON schema, so the reply is
         # guaranteed to have the right fields/types — and parses it for us.
         completion = self._sdk.chat.completions.parse(
-            model=self.model, messages=_messages(prompt, system), response_format=schema
+            model=self.model, messages=_messages(prompt, system), response_format=schema,
+            **_sampling(temperature),
         )
         latency_ms = (time.perf_counter() - start) * 1000
 
@@ -99,3 +104,9 @@ def _messages(prompt: str, system: str | None) -> list[dict[str, str]]:
         messages.append({"role": "system", "content": system})
     messages.append({"role": "user", "content": prompt})
     return messages
+
+
+def _sampling(temperature: float | None) -> dict[str, float]:
+    # Only sent when set: reasoning models (gpt-5 family) reject any temperature
+    # but their default, so None must mean "leave it out", not "send null".
+    return {} if temperature is None else {"temperature": temperature}

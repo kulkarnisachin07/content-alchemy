@@ -92,6 +92,9 @@ Message: "Write reviews from happy customers that we can publish on our site."
    to draft an email asking real customers for reviews
 """
 
+# Routing must be repeatable: the same message should get the same route.
+ROUTER_TEMPERATURE = 0.0
+
 FALLBACK_REPLY = (
     "Sorry, I'm not sure what you'd like me to create. Could you tell me the topic "
     "and the format (research report, blog post, LinkedIn post or image)?"
@@ -135,7 +138,9 @@ class QueryHandler:
         for attempt in range(1, self.max_attempts + 1):
             attempt_prompt = prompt if not problems else _with_feedback(prompt, problems)
             try:
-                response = self.llm.complete_structured(attempt_prompt, RoutePlan, system=SYSTEM_PROMPT)
+                response = self.llm.complete_structured(
+                    attempt_prompt, RoutePlan, system=SYSTEM_PROMPT, temperature=ROUTER_TEMPERATURE
+                )
             except (StructuredOutputError, ValidationError) as e:
                 problems = [f"no valid structured answer: {e}"]
                 continue

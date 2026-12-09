@@ -20,7 +20,7 @@ class FakeLLM(LLMClient):
     def complete(self, prompt, system=None):
         raise NotImplementedError
 
-    def complete_structured(self, prompt, schema, system=None):
+    def complete_structured(self, prompt, schema, system=None, temperature=None):
         new_message = prompt.split("New user message:")[1]  # ignore earlier messages in the prompt
         answer = next(a for msg, a in self.answers.items() if msg in new_message)
         if isinstance(answer, Exception):
