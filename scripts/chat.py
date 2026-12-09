@@ -1,62 +1,123 @@
 """Chat with ContentAlchemy in the terminal (live router; agents are stubs for now).
 
 Usage:
-  .venv/bin/python scripts/chat.py
+  .venv/bin/python scripts/chat.py                      # new session
+  .venv/bin/python scripts/chat.py --list               # saved sessions
+  .venv/bin/python scripts/chat.py --thread 3f9a1c2e    # resume one (or name a new one)
   .venv/bin/python scripts/chat.py --say "Write a blog on cold brew" --say "Make it shorter"
 
 In the chat:
   /artifacts         list artifacts and their versions
   /show ID [N]       print an artifact (latest version, or version N)
+  /history           the conversation so far
   /route             the router's decision for the last message
   /cost              LLM cost so far
   /help, /quit
 
-Memory lasts until you quit (saving sessions to disk comes in step C3).
+Sessions are saved to SESSIONS_DB (default data/sessions.sqlite) after every
+step, so quitting loses nothing. --memory keeps a session in memory only.
 """
 
 import argparse
 import sys
 
 from contentalchemy.agents.query_handler import QueryHandler
+from contentalchemy.core.config import get_settings
 from contentalchemy.integrations.base import ProviderNotConfiguredError
 from contentalchemy.integrations.openai_client import OpenAIClient
-from contentalchemy.workflow.session import ChatSession
+from contentalchemy.workflow.session import ChatSession, list_sessions
 
-HELP = __doc__.split("In the chat:")[1].split("Memory")[0].rstrip()
+HELP = __doc__.split("In the chat:")[1].split("Sessions are saved")[0].rstrip()
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--say", action="append", default=[], metavar="MESSAGE",
                         help="send this message, then exit (repeatable: one turn each)")
+    parser.add_argument("--thread", metavar="ID", help="resume this saved session (a new id starts a named session)")
+    parser.add_argument("--list", action="store_true", help="list saved sessions and exit")
+    parser.add_argument("--memory", action="store_true", help="don't save this session to disk")
     args = parser.parse_args()
+    db = get_settings().sessions_db
+
+    if args.list:
+        print_sessions(db)
+        return 0
 
     try:
-        session = ChatSession.in_memory(QueryHandler(OpenAIClient()))
+        handler = QueryHandler(OpenAIClient())
     except ProviderNotConfiguredError as e:
         print(f"❌ {e}. Copy .env.example to .env and add your key.")
         return 1
+    if args.memory:
+        session = ChatSession.in_memory(handler)
+    else:
+        session = ChatSession.persistent(handler, db, thread_id=args.thread)
 
-    if args.say:
-        for text in args.say:
-            print(f"\nyou> {text}")
-            send(session, text)
-        return 0
+    try:
+        greet(session, saved=not args.memory)
+        if args.say:
+            for text in args.say:
+                print(f"\nyou> {text}")
+                send(session, text)
+        else:
+            chat_loop(session)
+    finally:
+        session.close()
+    if not args.memory:
+        print(f"\nResume with: .venv/bin/python scripts/chat.py --thread {session.thread_id}")
+    return 0
 
-    print(f"ContentAlchemy chat (session {session.thread_id}). Type /help for commands.")
+
+def greet(session: ChatSession, saved: bool) -> None:
+    where = "saved" if saved else "in memory only"
+    if session.is_new:
+        print(f"ContentAlchemy chat — new session {session.thread_id} ({where}). Type /help for commands.")
+        return
+    state = session.state
+    turns = sum(1 for m in state["messages"] if m.role == "user")
+    print(f"ContentAlchemy chat — resumed session {session.thread_id}: {turns} earlier messages, "
+          f"{len(session.artifacts)} artifacts. Last exchange:")
+    for message in state["messages"][-2:]:
+        print(said(message, indent="  "))
+
+
+def said(message, indent: str = "") -> str:
+    return said_text("you" if message.role == "user" else "bot", message.content, indent)
+
+
+def said_text(who: str, text: str, indent: str = "") -> str:
+    """'bot> line one' with later lines lined up under the first."""
+    pad = "\n" + indent + " " * (len(who) + 2)
+    return f"{indent}{who}> {pad.join(text.splitlines())}"
+
+
+def chat_loop(session: ChatSession) -> None:
     while True:
         try:
             text = input("\nyou> ").strip()
         except (EOFError, KeyboardInterrupt):
             print()
-            return 0
+            return
         if not text:
             continue
         if text.startswith("/"):
             if command(session, text) == "quit":
-                return 0
+                return
             continue
         send(session, text)
+
+
+def print_sessions(db: str) -> None:
+    sessions = list_sessions(db)
+    if not sessions:
+        print(f"No saved sessions in {db}.")
+        return
+    print(f"Saved sessions in {db} (newest first):")
+    for info in sessions:
+        last = info.last_message if len(info.last_message) <= 50 else info.last_message[:49] + "…"
+        print(f"  {info.thread_id:<12} {info.updated[:16].replace('T', ' ')}  "
+              f"{info.turns:>2} msgs  {info.artifacts:>2} artifacts  \"{last}\"")
 
 
 def send(session: ChatSession, text: str) -> None:
@@ -65,7 +126,7 @@ def send(session: ChatSession, text: str) -> None:
                                                          end="", flush=True))
     cost = f"${turn.cost_usd:.5f}" if turn.cost_usd is not None else "unknown"
     print(f"   [{turn.route.intent}, {cost}]")
-    print(f"bot> {turn.reply}")
+    print(said_text("bot", turn.reply))
 
 
 def command(session: ChatSession, text: str) -> str | None:
@@ -82,6 +143,9 @@ def command(session: ChatSession, text: str) -> str | None:
             print(f"  {a.id:<12} {a.type:<16} v{a.latest.version}  {a.title}")
     elif name == "/show":
         show(session, args)
+    elif name == "/history":
+        for message in session.state.get("messages", []):
+            print(said(message, indent="  "))
     elif name == "/route":
         route = session.state.get("route")
         print(route.model_dump_json(indent=2, exclude_none=True) if route else "  (no message yet)")

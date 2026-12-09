@@ -3,15 +3,22 @@
 The CLI (scripts/chat.py) and later the Streamlit app both talk to the graph
 through ChatSession, so neither needs to know about LangGraph config,
 thread ids or streaming.
+
+Memory: `ChatSession.persistent` saves every step to SQLite, so a session can
+be resumed after a restart by its thread id; `ChatSession.in_memory` forgets
+everything when the process ends (used by tests).
 """
 
 from __future__ import annotations
 
+import sqlite3
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 
 from langgraph.checkpoint.memory import InMemorySaver
+from langgraph.checkpoint.sqlite import SqliteSaver
 
 from contentalchemy.agents.query_handler import QueryHandler
 from contentalchemy.core.models import RoutePlan, Step
@@ -31,15 +38,39 @@ class TurnResult:
 class ChatSession:
     """Send messages one at a time; state carries over between them."""
 
-    def __init__(self, graph, thread_id: str | None = None):
+    def __init__(self, graph, thread_id: str | None = None, connection: sqlite3.Connection | None = None):
         self.graph = graph
         self.thread_id = thread_id or uuid.uuid4().hex[:8]
+        self._connection = connection
 
     @classmethod
     def in_memory(cls, handler: QueryHandler, agents: dict[Step, Agent] | None = None) -> ChatSession:
         """A session whose memory lasts as long as this process."""
         checkpointer = InMemorySaver(serde=checkpoint_serializer())
         return cls(build_graph(handler, agents, checkpointer=checkpointer))
+
+    @classmethod
+    def persistent(
+        cls,
+        handler: QueryHandler,
+        db_path: str | Path,
+        thread_id: str | None = None,
+        agents: dict[Step, Agent] | None = None,
+    ) -> ChatSession:
+        """A session saved to SQLite. Pass the thread_id of an earlier session to resume it."""
+        connection = open_db(db_path)
+        checkpointer = SqliteSaver(connection, serde=checkpoint_serializer())
+        return cls(build_graph(handler, agents, checkpointer=checkpointer), thread_id, connection)
+
+    @property
+    def is_new(self) -> bool:
+        """True until the first message of this thread is saved."""
+        return not self.state.get("messages")
+
+    def close(self) -> None:
+        if self._connection is not None:
+            self._connection.close()
+            self._connection = None
 
     @property
     def _config(self) -> dict:
@@ -73,3 +104,51 @@ class ChatSession:
             changed=list(state.get("changed", [])),
             cost_usd=None if None in turn_costs else sum(turn_costs),
         )
+
+
+# --------------------------------------------------------------------------- #
+# Saved sessions
+# --------------------------------------------------------------------------- #
+
+
+@dataclass
+class SessionInfo:
+    thread_id: str
+    updated: str            # ISO timestamp of the latest checkpoint
+    turns: int              # user messages
+    artifacts: int
+    last_message: str       # latest user message, for picking the right session
+
+
+def open_db(db_path: str | Path) -> sqlite3.Connection:
+    path = Path(db_path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    # LangGraph runs parallel nodes in worker threads, so the connection is shared across threads.
+    return sqlite3.connect(path, check_same_thread=False)
+
+
+def list_sessions(db_path: str | Path) -> list[SessionInfo]:
+    """Saved sessions, most recently used first."""
+    if not Path(db_path).exists():
+        return []
+    connection = open_db(db_path)
+    try:
+        checkpointer = SqliteSaver(connection, serde=checkpoint_serializer())
+        latest: dict[str, SessionInfo] = {}
+        for saved in checkpointer.list(None):
+            thread_id = saved.config["configurable"]["thread_id"]
+            updated = saved.checkpoint["ts"]
+            if thread_id in latest and latest[thread_id].updated >= updated:
+                continue
+            values = saved.checkpoint["channel_values"]
+            user_messages = [m.content for m in values.get("messages", []) if m.role == "user"]
+            latest[thread_id] = SessionInfo(
+                thread_id=thread_id,
+                updated=updated,
+                turns=len(user_messages),
+                artifacts=len(values.get("artifacts", {})),
+                last_message=user_messages[-1] if user_messages else "",
+            )
+        return sorted(latest.values(), key=lambda info: info.updated, reverse=True)
+    finally:
+        connection.close()

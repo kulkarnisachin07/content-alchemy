@@ -5,7 +5,7 @@ from fakes import RoutingLLM
 
 from contentalchemy.agents.query_handler import QueryHandler
 from contentalchemy.core.models import RouteParams, RoutePlan
-from contentalchemy.workflow.session import ChatSession
+from contentalchemy.workflow.session import ChatSession, list_sessions
 
 ROUTES = {
     "blog on cold brew": RoutePlan(intent="blog", plan=["research", "strategist", "blog"], topic="cold brew"),
@@ -65,3 +65,63 @@ def test_threads_do_not_share_memory():
     assert other.thread_id != first.thread_id
     assert other.artifacts == {}
     assert "blog_1" in first.artifacts
+
+
+# --- saved sessions (SQLite) ------------------------------------------------- #
+
+def persistent(db, thread_id=None):
+    llm = RoutingLLM(ROUTES)
+    return ChatSession.persistent(QueryHandler(llm), db, thread_id=thread_id), llm
+
+
+@pytest.mark.filterwarnings("error")  # saved models must load back without serializer warnings
+def test_session_resumes_after_restart(tmp_path):
+    db = tmp_path / "sessions.sqlite"
+    first, _ = persistent(db)
+    first.send("Write a blog on cold brew")
+    thread_id = first.thread_id
+    first.close()  # "quit the CLI"
+
+    resumed, llm = persistent(db, thread_id)  # new graph, new connection, same file
+    assert not resumed.is_new
+    assert list(resumed.artifacts) == ["blog_1"]
+    assert [m.content for m in resumed.state["messages"]][0] == "Write a blog on cold brew"
+
+    turn = resumed.send("Make it shorter")  # "it" must resolve from the saved session
+    assert turn.route.target_artifact_id == "blog_1"
+    assert 'blog_1 (blog): "cold brew"' in llm.prompts[-1]
+    assert [v.version for v in resumed.artifacts["blog_1"].versions] == [1, 2]
+    resumed.close()
+
+
+def test_unknown_thread_starts_empty_and_other_threads_are_untouched(tmp_path):
+    db = tmp_path / "sessions.sqlite"
+    first, _ = persistent(db, "cold-brew")
+    first.send("Write a blog on cold brew")
+    first.close()
+
+    fresh, _ = persistent(db, "something-else")
+    assert fresh.is_new and fresh.artifacts == {}
+    fresh.send("Hello")
+    fresh.close()
+
+    again, _ = persistent(db, "cold-brew")
+    assert list(again.artifacts) == ["blog_1"]
+    again.close()
+
+
+def test_saved_sessions_are_listed_newest_first(tmp_path):
+    db = tmp_path / "sessions.sqlite"
+    assert list_sessions(db) == []  # no file yet
+
+    older, _ = persistent(db, "older")
+    older.send("Write a blog on cold brew")
+    older.send("Make it shorter")
+    newer, _ = persistent(db, "newer")
+    newer.send("Hello")
+    older.close(), newer.close()
+
+    sessions = list_sessions(db)
+    assert [s.thread_id for s in sessions] == ["newer", "older"]
+    assert (sessions[1].turns, sessions[1].artifacts, sessions[1].last_message) == (2, 1, "Make it shorter")
+    assert (sessions[0].turns, sessions[0].artifacts) == (1, 0)
