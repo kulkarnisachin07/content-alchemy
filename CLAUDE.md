@@ -13,8 +13,10 @@ Capstone project for Interview Kickstart "Applied Agentic AI for SWEs": a multi-
 - **Done:** Milestone A — package skeleton (`src/contentalchemy`), settings from `.env` (`core/config.py`), `LLMClient` interface + `OpenAIClient` with per-call logging of provider/latency/tokens/cost.
 - **Done:** B4 — shared vocabulary (`Intent`, `Step`, `ArtifactType`, `ALLOWED_PARAMS`, plan/id checks) lives in `src/contentalchemy/core/models.py`; `evals/schema.py` imports it.
 - **Done:** B5 — `agents/query_handler.py`: `QueryHandler.route(message, context)` → `RouteResult` via OpenAI structured output (`LLMClient.complete_structured`) into `RoutePlan`; deterministic normalisation, rule checks, one retry with feedback, fallback to `clarify`. Try it: `.venv/bin/python scripts/route.py "message" [--artifact id:type:title] [--prior "msg"]`.
-- **Known issue (tune in B6):** the router sometimes invents params the user didn't state (e.g. `tone: informative`).
-- **Next step:** B6 — router eval runner over `router_cases.yaml` + `guardrail_cases.yaml`, printing accuracy.
+- **Done:** B6 — router eval: `.venv/bin/python evals/run_router_eval.py [--repeat 3] [--only rt_002] [--save]` (live calls, ~$0.06 for `--repeat 3`). Scoring in `evals/scoring.py`. Router runs at temperature 0; use `--repeat 3` to compare changes, since gpt-4o-mini still varies between runs. Result (gpt-4o-mini, 3 runs): router 36/37, guardrail 9/9, no flaky cases. Results JSON in `evals/results/`.
+- **Router design:** the LLM proposes a route; `normalise` fixes harmless slips in code (step order, strategist for multi, stray targets, invented word counts/keywords/image settings); `find_problems` sends real rule breaks back for one retry (incl. a refine target whose type the user didn't name); otherwise fall back to `clarify`.
+- **Known issue:** the router still invents `tone` / `audience` / `length` in ~10 of 46 cases (reported by the eval as "invented params", doesn't fail cases). Open questions: rt_002 expects `audience` inferred from the topic and rt_003 expects `tone: casual` inferred from the user's writing, both against the "only what's stated" rule.
+- **Next step:** Milestone C — LangGraph skeleton (router plan drives which agent nodes run).
 - **Deferred datasets:** content benchmarks and mock API fixtures — create once agent output formats are fixed in Phase 2.
 
 ## Environment
