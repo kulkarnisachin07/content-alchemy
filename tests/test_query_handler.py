@@ -99,6 +99,38 @@ def test_refine_keeps_its_target():
     assert QueryHandler(FakeLLM(answer)).route("Make it shorter", BLOG_CONTEXT).route.target_artifact_id == "blog_1"
 
 
+def test_multi_with_research_gets_the_strategist():
+    answer = RoutePlan(intent="multi", plan=["research", "linkedin", "image"], topic="AP automation webinar")
+    plan = QueryHandler(FakeLLM(answer)).route("LinkedIn post + image for our webinar").route.plan
+    assert plan == ["research", "strategist", "linkedin", "image"]
+
+
+def test_multi_without_research_is_left_alone():
+    answer = RoutePlan(intent="multi", plan=["linkedin", "image"], topic="webinar")
+    assert QueryHandler(FakeLLM(answer)).route("Post + image for our webinar").route.plan == ["linkedin", "image"]
+
+
+@pytest.mark.parametrize("message, prior, kept", [
+    ("A 1500-word blog on cold brew", [], True),
+    ("A 1,500 word blog on cold brew", [], True),
+    ("Make it about cold brew", ["I need a 1500-word blog"], True),  # stated earlier
+    ("A long-form blog on cold brew", [], False),                     # invented
+    ("A blog on the 1500 best cold brews", [], True),                 # known limit: any 1500 counts
+])
+def test_word_count_is_kept_only_if_the_user_typed_it(message, prior, kept):
+    answer = blog_route(params=RouteParams(word_count=1500, length="long"))
+    params = QueryHandler(FakeLLM(answer)).route(message, RouteContext(prior_messages=prior)).route.params
+    assert (params.word_count == 1500) is kept
+    assert params.length == (None if kept else "long")  # a dropped number brings back "long"
+
+
+def test_single_variant_is_dropped_but_several_are_kept():
+    one = QueryHandler(FakeLLM(blog_route(params=RouteParams(num_variants=1)))).route("blog on cold brew")
+    three = QueryHandler(FakeLLM(blog_route(params=RouteParams(num_variants=3)))).route("3 options please")
+    assert one.route.params.num_variants is None
+    assert three.route.params.num_variants == 3
+
+
 def test_no_content_intent_gets_an_empty_plan():
     llm = FakeLLM(RoutePlan(intent="chat", plan=["linkedin"], reply="Hi! I can help with..."))
     result = QueryHandler(llm).route("Hello!")

@@ -147,7 +147,7 @@ class QueryHandler:
             costs.append(response.cost_usd)
             latency_ms += response.latency_ms
 
-            route = normalise(response.parsed)
+            route = normalise(response.parsed, message, context)
             problems = find_problems(route, context, message)
             if not problems:
                 return RouteResult(
@@ -180,14 +180,25 @@ def build_user_prompt(message: str, context: RouteContext) -> str:
     )
 
 
-def normalise(route: RoutePlan) -> RoutePlan:
+def normalise(route: RoutePlan, message: str = "", context: RouteContext | None = None) -> RoutePlan:
     """Fix harmless slips deterministically instead of spending a retry on them."""
+    context = context or RouteContext()
     plan = sorted(set(route.plan), key=STEP_ORDER.__getitem__)  # dedupe + canonical order
     if route.intent in NO_CONTENT_INTENTS:
         plan = []
+    # A multi plan that researches must brief its writers via the strategist,
+    # so all formats share one angle (research -> linkedin -> image is invalid).
+    if route.intent == "multi" and "research" in plan and "strategist" not in plan:
+        plan = sorted([*plan, "strategist"], key=STEP_ORDER.__getitem__)
+
     params = route.params
+    # A word count must be a number the user typed; the model tends to invent one.
+    if params.word_count is not None and params.word_count not in _numbers_in([message, *context.prior_messages]):
+        params = params.model_copy(update={"word_count": None})
     if params.word_count is not None and params.length is not None:
         params = params.model_copy(update={"length": None})  # an explicit number wins
+    if params.num_variants == 1:
+        params = params.model_copy(update={"num_variants": None})  # one version is the default
 
     # Only refine edits a target. Elsewhere a target is the model's way of naming
     # the artifact it builds from ("turn this into a post"), i.e. the source.
@@ -199,6 +210,11 @@ def normalise(route: RoutePlan) -> RoutePlan:
     return route.model_copy(
         update={"plan": plan, "params": params, "target_artifact_id": target, "source_artifact_id": source}
     )
+
+
+def _numbers_in(texts: list[str]) -> set[int]:
+    """Whole numbers written in the texts: "1500" and "1,500" both give 1500."""
+    return {int(n.replace(",", "")) for t in texts for n in re.findall(r"\d[\d,]*", t)}
 
 
 def find_problems(route: RoutePlan, context: RouteContext, message: str = "") -> list[str]:
