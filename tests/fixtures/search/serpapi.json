@@ -1,0 +1,60 @@
+{
+  "search_parameters": {
+    "engine": "google",
+    "q": "cold brew coffee market trends",
+    "google_domain": "google.com",
+    "device": "desktop"
+  },
+  "search_information": {
+    "query_displayed": "cold brew coffee market trends",
+    "total_results": 194,
+    "time_taken_displayed": 0.29,
+    "organic_results_state": "Results for exact spelling"
+  },
+  "organic_results": [
+    {
+      "position": 1,
+      "title": "Cold Brew Coffee Market Size, Share & Industry Report ...",
+      "link": "https://www.fortunebusinessinsights.com/cold-brew-coffee-market-102647",
+      "displayed_link": "https://www.fortunebusinessinsights.com › Beverages",
+      "snippet": "The market is projected to grow from USD 4.74 billion in 2026 to USD 24.37 billion by 2034, exhibiting a CAGR of 22.72% during the forecast period. North ...",
+      "source": "Fortune Business Insights"
+    },
+    {
+      "position": 2,
+      "title": "Cold Brew Coffee Market Size, Growth & 2031 Trends Report",
+      "link": "https://www.mordorintelligence.com/industry-reports/cold-brew-coffee-market",
+      "displayed_link": "https://www.mordorintelligence.com › industry-reports",
+      "snippet": "Cold brew coffee market size will grow from $3.79 billion in 2026 to reach $8.36 billion by 2031 at a 17.12% CAGR, driven by premium & RTD ...",
+      "date": "Sep 11, 2026",
+      "source": "Mordor Intelligence"
+    },
+    {
+      "position": 3,
+      "title": "Iced coffee trends are changing – and cold brew is leading ...",
+      "link": "https://hardtank.com/2026/04/28/iced-coffee-trends-changing-cold-brew/",
+      "displayed_link": "https://hardtank.com › Industry & Hardtank News",
+      "snippet": "Cold brew, however, is the faster-growing category, with forecasted annual growth of over 22%, compared to iced coffee's 6.98% over the next ...",
+      "date": "Apr 28, 2026",
+      "source": "Hardtank"
+    },
+    {
+      "position": 4,
+      "title": "Cold Brew Season Is Here: What Operators Need to Know ...",
+      "link": "https://www.farmerbros.com/cold-brew-season-is-here-what-operators-need-to-know-about-summer-coffee-trends/",
+      "displayed_link": "https://www.farmerbros.com › cold-brew-season-is-here-...",
+      "snippet": "Cold coffee consumption has grown steadily over the last several years, with younger consumers in particular driving demand for cold brew, iced ...",
+      "date": "Jun 2, 2026",
+      "source": "Farmer Brothers"
+    },
+    {
+      "position": 5,
+      "title": "The cold coffee market is evolving: How can roasters tap ...",
+      "link": "https://perfectdailygrind.com/2024/04/cold-rtd-coffee-market-evolving/",
+      "displayed_link": "https://perfectdailygrind.com › Other Food & Drink",
+      "snippet": "By 2027, the value of the global cold coffee market is expected to increase by 22% year-on-year to around US $1.4 billion, with the RTD segment ...",
+      "date": "Apr 8, 2024",
+      "source": "Perfect Daily Grind"
+    }
+  ]
+}
