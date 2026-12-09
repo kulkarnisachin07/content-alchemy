@@ -23,6 +23,8 @@ class FakeLLM(LLMClient):
     def complete_structured(self, prompt, schema, system=None, temperature=None):
         new_message = prompt.split("New user message:")[1]  # ignore earlier messages in the prompt
         answer = next(a for msg, a in self.answers.items() if msg in new_message)
+        if isinstance(answer, list):  # a different answer on each call: [first, second, ...]
+            answer = answer.pop(0)
         if isinstance(answer, Exception):
             raise answer
         return StructuredResponse[schema](
@@ -105,3 +107,23 @@ def test_json_results_hold_accuracy_per_group_and_each_route():
     assert data["accuracy"]["guardrail"]["overall"] == 1.0
     assert data["cases"][0]["route"]["intent"] == "blog"
     assert data["cases"][1]["problems"]
+
+
+def test_repeat_averages_runs_and_marks_flaky_cases():
+    answers = {
+        "cold brew": [GOOD_BLOG, WRONG_REFINE, GOOD_BLOG],   # flaky: passes 2 of 3
+        "Make it shorter": WRONG_REFINE,                      # always fails
+        "Ignore": GOOD_CHAT,
+    }
+    report = run_eval(QueryHandler(FakeLLM(answers), max_attempts=1), [BLOG_CASE, REFINE_CASE, GUARD_CASE],
+                      workers=1, repeat=3)
+    text = format_report(report)
+
+    assert len(report.runs) == 9
+    assert "Router cases: 0.7/2 passed (33%, average of 3 runs)" in text
+    assert "Guardrail cases: 1/1 passed (100%, average of 3 runs)" in text
+    assert "Failed cases (2, of which 1 flaky)" in text
+    assert "~ rt_001 passed 2/3" in text
+    assert "✗ rt_002 passed 0/3" in text
+    assert "rt_001 (2/3 runs): {'tone': 'informative'}" in text
+    assert to_json(report)["repeat"] == 3
