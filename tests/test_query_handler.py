@@ -131,6 +131,45 @@ def test_single_variant_is_dropped_but_several_are_kept():
     assert three.route.params.num_variants == 3
 
 
+@pytest.mark.parametrize("message, keywords, expected", [
+    ("Blog on month-end close. Target keyword: close automation", ["close automation"], ["close automation"]),
+    ("Write something that could rank for 'AP automation software'", ["AP automation software"],
+     ["AP automation software"]),
+    ("Optimise it for 'async work' and 'remote tools'", ["async work", "made up"], ["async work"]),  # partial
+    ("A blog about our decaf blend launch", ["decaf blend"], None),  # topic words, no SEO signal
+    ("SEO blog on cold brew", [], None),                            # empty list
+])
+def test_keywords_are_kept_only_when_named_for_seo(message, keywords, expected):
+    answer = blog_route(params=RouteParams(keywords=keywords))
+    assert QueryHandler(FakeLLM(answer)).route(message).route.params.keywords == expected
+
+
+def test_image_settings_are_dropped_without_an_image_step():
+    params = RouteParams(style="informative", aspect_ratio="1:1", platform_target="linkedin", tone="calm")
+    answer = RoutePlan(intent="linkedin", plan=["linkedin"], topic="launch", params=params)
+    kept = QueryHandler(FakeLLM(answer)).route("A calm post about our launch").route.params.provided()
+    assert kept == {"tone": "calm"}
+
+
+def test_image_settings_stay_for_an_image():
+    params = RouteParams(style="watercolor", aspect_ratio="16:9")
+    answer = RoutePlan(intent="image", plan=["image"], topic="lighthouse", params=params)
+    assert QueryHandler(FakeLLM(answer)).route("watercolor lighthouse, 16:9").route.params == params
+
+
+def test_unrequested_stats_flag_and_tiny_word_count_are_dropped():
+    answer = RoutePlan(intent="series", plan=["research", "strategist", "linkedin"], topic="launch",
+                       params=RouteParams(n_parts=5, word_count=5, include_stats=False))
+    params = QueryHandler(FakeLLM(answer)).route("Plan a 5-post LinkedIn campaign for our launch").route.params
+    assert params.provided() == {"n_parts": 5}
+
+
+def test_null_text_and_stray_n_parts_are_dropped():
+    answer = blog_route(params=RouteParams(tone="null", audience="None", n_parts=1))
+    params = QueryHandler(FakeLLM(answer)).route("Write a blog about cold brew").route.params
+    assert params.provided() == {}
+
+
 def test_no_content_intent_gets_an_empty_plan():
     llm = FakeLLM(RoutePlan(intent="chat", plan=["linkedin"], reply="Hi! I can help with..."))
     result = QueryHandler(llm).route("Hello!")
