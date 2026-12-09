@@ -15,9 +15,10 @@ from __future__ import annotations
 import operator
 from typing import Annotated, Literal, TypedDict
 
+from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from pydantic import BaseModel, Field
 
-from contentalchemy.core.models import ARTIFACT_PREFIX, ArtifactRef, ArtifactType, RoutePlan, Step
+from contentalchemy.core.models import ARTIFACT_PREFIX, ArtifactRef, ArtifactType, RouteParams, RoutePlan, Step
 
 
 class ChatMessage(BaseModel):
@@ -128,3 +129,19 @@ def new_artifact(artifacts: dict[str, Artifact], artifact_type: ArtifactType, ti
         title=title,
         versions=[ArtifactVersion(version=1, content=content)],
     )
+
+
+# --------------------------------------------------------------------------- #
+# Checkpoint serialization
+# --------------------------------------------------------------------------- #
+
+# Every model stored in ContentState, nested ones included. The checkpointer
+# only rebuilds types on this list; LangGraph warns about unlisted types today
+# and will refuse them in a future version. Add new state models here.
+CHECKPOINT_TYPES: list[type[BaseModel]] = [
+    ChatMessage, Artifact, ArtifactVersion, ResearchReport, Source, ContentBrief, UsageEntry, RoutePlan, RouteParams,
+]
+
+
+def checkpoint_serializer() -> JsonPlusSerializer:
+    return JsonPlusSerializer(allowed_msgpack_modules=CHECKPOINT_TYPES)
