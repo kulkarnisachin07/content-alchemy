@@ -137,6 +137,52 @@ def test_valid_routes_have_no_problems(route):
     assert find_problems(route, BLOG_CONTEXT) == []
 
 
+# --- refine target must match the type the user named ----------------------- #
+
+MIXED_CONTEXT = RouteContext(artifacts=[
+    ArtifactRef(id="blog_1", type="blog", title="Cold Brew Guide"),
+    ArtifactRef(id="linkedin_1", type="linkedin_post", title="Cold brew season"),
+    ArtifactRef(id="image_1", type="image", title="Cold brew glass"),
+])
+POST_ONLY = RouteContext(artifacts=[ArtifactRef(id="linkedin_1", type="linkedin_post", title="Why I ship on Sundays")])
+
+
+def refine(target: str) -> RoutePlan:
+    step = {"blog_1": "blog", "linkedin_1": "linkedin", "image_1": "image"}[target]
+    return RoutePlan(intent="refine", plan=[step], target_artifact_id=target)
+
+
+def test_refining_a_post_when_user_named_a_missing_blog_is_a_problem():
+    problems = find_problems(refine("linkedin_1"), POST_ONLY, "Shorten the blog to 600 words.")
+    assert any("no blog exists" in p and "clarify" in p for p in problems), problems
+
+
+def test_mismatch_feedback_points_to_the_matching_artifact():
+    problems = find_problems(refine("linkedin_1"), MIXED_CONTEXT, "Make the blog shorter.")
+    assert any("matching artifacts: ['blog_1']" in p for p in problems), problems
+
+
+@pytest.mark.parametrize("message, target", [
+    ("Make the blog shorter and more casual.", "blog_1"),
+    ("Shorten the blog post.", "blog_1"),                       # "blog post" is a blog
+    ("Make the image more minimal, fewer objects.", "image_1"),
+    ("Can you make the LinkedIn post a bit shorter?", "linkedin_1"),
+    ("Add a link to the blog in the post.", "linkedin_1"),      # names two types, one matches
+    ("Add more hashtags and a stronger hook.", "linkedin_1"),   # names no type: model's call
+    ("Make it less salesy.", "blog_1"),
+])
+def test_targets_that_fit_the_message_pass(message, target):
+    assert find_problems(refine(target), MIXED_CONTEXT, message) == []
+
+
+def test_mismatch_is_retried_then_falls_back_to_clarify():
+    llm = FakeLLM(refine("linkedin_1"), refine("linkedin_1"))
+    result = QueryHandler(llm).route("Shorten the blog to 600 words.", POST_ONLY)
+
+    assert "no blog exists" in llm.prompts[1]
+    assert result.fell_back and result.route.intent == "clarify"
+
+
 # --- prompt building -------------------------------------------------------- #
 
 def test_user_prompt_lists_artifacts_history_and_message():

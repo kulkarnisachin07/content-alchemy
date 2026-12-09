@@ -9,6 +9,8 @@ LLM answer can never start the wrong agents.
 
 from __future__ import annotations
 
+import re
+
 from pydantic import BaseModel, ValidationError
 
 from contentalchemy.core.models import (
@@ -98,6 +100,16 @@ FALLBACK_REPLY = (
 SINGLE_FORMAT_STEP = {"blog": "blog", "linkedin": "linkedin", "image": "image", "research": "research"}
 OUTPUT_STEPS = ("strategist", "blog", "linkedin", "image")
 
+# Words that name an artifact type in a user message. Used to catch a refine
+# aimed at the wrong kind of artifact ("shorten the blog" -> linkedin_1).
+# "blog post" names a blog, so "post" only counts when it does not follow "blog".
+TYPE_WORDS: dict[str, re.Pattern[str]] = {
+    "blog": re.compile(r"\b(blogs?|articles?)\b", re.I),
+    "linkedin_post": re.compile(r"\b(linkedin|(?<!blog )posts?)\b", re.I),
+    "image": re.compile(r"\b(images?|pictures?|visuals?|graphics?|photos?)\b", re.I),
+    "research_report": re.compile(r"\b(reports?|research)\b", re.I),
+}
+
 
 class RouteResult(BaseModel):
     route: RoutePlan
@@ -131,7 +143,7 @@ class QueryHandler:
             latency_ms += response.latency_ms
 
             route = normalise(response.parsed)
-            problems = find_problems(route, context)
+            problems = find_problems(route, context, message)
             if not problems:
                 return RouteResult(
                     route=route, attempts=attempt, cost_usd=_total(costs), latency_ms=latency_ms
@@ -174,7 +186,7 @@ def normalise(route: RoutePlan) -> RoutePlan:
     return route.model_copy(update={"plan": plan, "params": params})
 
 
-def find_problems(route: RoutePlan, context: RouteContext) -> list[str]:
+def find_problems(route: RoutePlan, context: RouteContext, message: str = "") -> list[str]:
     """Rule violations in a route. Empty list = route is usable."""
     problems: list[str] = []
     intent, plan = route.intent, route.plan
@@ -211,7 +223,33 @@ def find_problems(route: RoutePlan, context: RouteContext) -> list[str]:
 
     if intent not in (*NO_CONTENT_INTENTS, "refine") and not route.topic and not route.source_artifact_id:
         problems.append(f"intent '{intent}' needs a topic or a source_artifact_id")
+
+    mismatch = target_type_mismatch(route, context, message)
+    if mismatch:
+        problems.append(mismatch)
     return problems
+
+
+def target_type_mismatch(route: RoutePlan, context: RouteContext, message: str) -> str | None:
+    """A refine target whose type the user did not name, when they named some type.
+
+    Skipped when the message names no type ("make it shorter", "the second one"):
+    then only the model can judge which artifact is meant.
+    """
+    target = next((a for a in context.artifacts if a.id == route.target_artifact_id), None)
+    if target is None:
+        return None
+    named = [t for t, pattern in TYPE_WORDS.items() if pattern.search(message)]
+    if not named or target.type in named:
+        return None
+
+    candidates = [a.id for a in context.artifacts if a.type in named]
+    names = " or ".join(t.replace("_", " ") for t in named)
+    hint = (
+        f"matching artifacts: {candidates}" if candidates
+        else f"no {names} exists in this session, so ask the user what they mean (intent clarify)"
+    )
+    return f"the message refers to a {names}, but target {target.id} is a {target.type.replace('_', ' ')}; {hint}"
 
 
 def _with_feedback(prompt: str, problems: list[str]) -> str:
