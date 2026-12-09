@@ -19,7 +19,7 @@ Capstone project for Interview Kickstart "Applied Agentic AI for SWEs": a multi-
 - **Done:** C1 — LangGraph walking skeleton: `workflow/state.py` (ContentState, versioned `Artifact`, reducers), `workflow/graph.py` (`build_graph(handler, agents=None, checkpointer=None)`: router → dispatch → pending[0] … → respond), `agents/stubs.py` (placeholder agents with the real artifact rules: refine adds a version, series = n_parts, variants). Steps run sequentially for now.
 - **Done:** C2 — writers fan out in parallel: `dispatch` runs prep steps (research, strategist) one at a time, then one `Send` per writer; writers edge to `respond`, which waits for all.
 - **Done:** C3 + C4 — sessions saved to SQLite (`SESSIONS_DB`, default `data/sessions.sqlite`) via `ChatSession.persistent(handler, db, thread_id)`; `list_sessions(db)`. Chat CLI: `.venv/bin/python scripts/chat.py` (`--thread ID` to resume, `--list`, `--memory`, `--say "msg"`); commands `/artifacts`, `/show ID [N]`, `/history`, `/route`, `/cost`. Live router, stub agents. Models stored in state must be listed in `CHECKPOINT_TYPES` (`workflow/state.py`).
-- **Next step:** Milestone D — real agents replacing the stubs (`build_graph(agents=...)`), starting with Deep Research. Needs the open search-provider decision (§15).
+- **Next step:** Milestone D — real agents replacing the stubs (`build_graph(agents=...)`), starting with Deep Research (search: SerpAPI → Tavily).
 - **Deferred datasets:** content benchmarks and mock API fixtures — create once agent output formats are fixed in Phase 2.
 
 ## Environment
@@ -44,7 +44,8 @@ Capstone project for Interview Kickstart "Applied Agentic AI for SWEs": a multi-
 Ideas agreed but not yet scheduled are tracked in `PROJECT_PLAN.md` §16 (e.g. multi-brand support).
 
 ## Open decisions (pending user input)
-Deadline/hours, primary LLM, search provider budget, image fallback key, deployment target, optional extras. See `PROJECT_PLAN.md` §15.
+Deadline/hours, primary LLM, image fallback key, deployment target, optional extras. See `PROJECT_PLAN.md` §15.
+- Decided: search = SerpAPI primary → Tavily backup (keys set); Perplexity optional later.
 
 ## Working conventions
 - Grading weight is heaviest on multi-agent architecture (25%), LangGraph workflow (10%), research quality (10%) — prioritise those.

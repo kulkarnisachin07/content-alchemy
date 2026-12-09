@@ -300,7 +300,7 @@ Tip: start Phase 8's **service comparison** data collection in Phase 1 — log l
 
 1. **Deadline / weekly hours** — to turn the phase percentages into dates.
 2. **Primary LLM** — OpenAI (brief's default) vs Claude Sonnet as primary; which API keys you already have.
-3. **Search providers** — SerpAPI (paid) + Tavily (free tier) is the suggested pair; confirm budget.
+3. ~~**Search providers**~~ — **Decided (2026-12-08):** SerpAPI primary → Tavily backup (both keys set, free tiers). Perplexity Sonar optional third / last-resort fallback if a paid key is added later.
 4. **Image provider** — OpenAI images primary; is a Stability AI key available for fallback?
 5. **Deployment** — local + Docker only, or a public URL (Streamlit Cloud / Render) for the demo?
 6. **Optional extras** — which, if any, of CMS publishing / scheduling / 80% coverage you want to target.
