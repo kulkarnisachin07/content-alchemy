@@ -188,7 +188,17 @@ def normalise(route: RoutePlan) -> RoutePlan:
     params = route.params
     if params.word_count is not None and params.length is not None:
         params = params.model_copy(update={"length": None})  # an explicit number wins
-    return route.model_copy(update={"plan": plan, "params": params})
+
+    # Only refine edits a target. Elsewhere a target is the model's way of naming
+    # the artifact it builds from ("turn this into a post"), i.e. the source.
+    target, source = route.target_artifact_id, route.source_artifact_id
+    if route.intent != "refine" and target is not None:
+        if route.intent not in NO_CONTENT_INTENTS:
+            source = source or target
+        target = None
+    return route.model_copy(
+        update={"plan": plan, "params": params, "target_artifact_id": target, "source_artifact_id": source}
+    )
 
 
 def find_problems(route: RoutePlan, context: RouteContext, message: str = "") -> list[str]:
@@ -240,7 +250,13 @@ def target_type_mismatch(route: RoutePlan, context: RouteContext, message: str) 
 
     Skipped when the message names no type ("make it shorter", "the second one"):
     then only the model can judge which artifact is meant.
+
+    Only for refine: in other intents a named type is the NEW format to create
+    ("turn this into a LinkedIn post"), and a stray target is already reported
+    by the "only for refine" rule.
     """
+    if route.intent != "refine":
+        return None
     target = next((a for a in context.artifacts if a.id == route.target_artifact_id), None)
     if target is None:
         return None

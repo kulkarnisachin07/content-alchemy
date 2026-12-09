@@ -77,6 +77,28 @@ def test_word_count_overrides_vague_length():
     assert params.length is None
 
 
+@pytest.mark.parametrize("answer, expected_source", [
+    # rt_010's real answer at temperature 0: target and source both blog_1
+    (RoutePlan(intent="linkedin", plan=["linkedin"], topic="cold brew",
+               target_artifact_id="blog_1", source_artifact_id="blog_1"), "blog_1"),
+    # target only: it names what to build from, so it becomes the source
+    (RoutePlan(intent="image", plan=["image"], topic="cold brew", target_artifact_id="blog_1"), "blog_1"),
+    # no-content intent: nothing to build from, the stray target is just dropped
+    (RoutePlan(intent="chat", plan=[], reply="You're welcome!", target_artifact_id="blog_1"), None),
+])
+def test_stray_target_outside_refine_is_fixed_without_a_retry(answer, expected_source):
+    result = QueryHandler(FakeLLM(answer)).route("Turn this into a LinkedIn post.", BLOG_CONTEXT)
+
+    assert result.attempts == 1 and not result.fell_back
+    assert result.route.target_artifact_id is None
+    assert result.route.source_artifact_id == expected_source
+
+
+def test_refine_keeps_its_target():
+    answer = RoutePlan(intent="refine", plan=["blog"], target_artifact_id="blog_1")
+    assert QueryHandler(FakeLLM(answer)).route("Make it shorter", BLOG_CONTEXT).route.target_artifact_id == "blog_1"
+
+
 def test_no_content_intent_gets_an_empty_plan():
     llm = FakeLLM(RoutePlan(intent="chat", plan=["linkedin"], reply="Hi! I can help with..."))
     result = QueryHandler(llm).route("Hello!")
@@ -181,6 +203,15 @@ def test_mismatch_feedback_points_to_the_matching_artifact():
 ])
 def test_targets_that_fit_the_message_pass(message, target):
     assert find_problems(refine(target), MIXED_CONTEXT, message) == []
+
+
+def test_repurpose_with_stray_target_is_not_told_to_clarify():
+    # rt_010: the model's real first answer. The stray target must be reported,
+    # but naming "LinkedIn post" (the new format) is not a mismatch.
+    route = RoutePlan(intent="linkedin", plan=["linkedin"], topic="benefits of cold brew coffee",
+                      target_artifact_id="blog_1", source_artifact_id="blog_1")
+    problems = find_problems(route, BLOG_CONTEXT, "Turn this into a LinkedIn post.")
+    assert problems == ["target_artifact_id is only for refine"]
 
 
 def test_mismatch_is_retried_then_falls_back_to_clarify():
