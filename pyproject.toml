@@ -12,6 +12,8 @@ dependencies = [
     "pyyaml>=6.0",
     "pydantic-settings>=2.4",
     "openai>=1.40",
+    "langgraph>=1.0",
+    "langgraph-checkpoint-sqlite>=2.0",
 ]
 
 [project.optional-dependencies]

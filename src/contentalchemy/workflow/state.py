@@ -1,0 +1,130 @@
+"""Shared LangGraph state and the artifact model.
+
+Two kinds of fields:
+
+* Session fields (messages, artifacts, usage) live for the whole conversation.
+* Turn fields (route, pending, research, brief, changed) are reset by the
+  router node at the start of every user message.
+
+Fields written by several nodes, possibly in parallel, have a reducer that
+says how updates combine (e.g. artifacts are merged by id).
+"""
+
+from __future__ import annotations
+
+import operator
+from typing import Annotated, Literal, TypedDict
+
+from pydantic import BaseModel, Field
+
+from contentalchemy.core.models import ARTIFACT_PREFIX, ArtifactRef, ArtifactType, RoutePlan, Step
+
+
+class ChatMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    content: str
+
+
+class ArtifactVersion(BaseModel):
+    version: int
+    content: str
+    change_request: str | None = None  # what the user asked to change (None for v1)
+
+
+class Artifact(BaseModel):
+    """A piece of content. Refining it adds a version; nothing is overwritten."""
+
+    id: str
+    type: ArtifactType
+    title: str
+    versions: list[ArtifactVersion] = Field(min_length=1)
+
+    @property
+    def latest(self) -> ArtifactVersion:
+        return self.versions[-1]
+
+    def as_ref(self) -> ArtifactRef:
+        """What the router sees: id, type and title, not the content."""
+        return ArtifactRef(id=self.id, type=self.type, title=self.title)
+
+    def with_new_version(self, content: str, change_request: str | None) -> Artifact:
+        version = ArtifactVersion(version=self.latest.version + 1, content=content, change_request=change_request)
+        return self.model_copy(update={"versions": [*self.versions, version]})
+
+
+class Source(BaseModel):
+    title: str
+    url: str
+
+
+class ResearchReport(BaseModel):
+    """Output of the research step. Fields grow when the real agent lands (Milestone D)."""
+
+    topic: str
+    summary: str
+    sources: list[Source] = Field(default_factory=list)
+
+
+class ContentBrief(BaseModel):
+    """Output of the strategist step: the shared plan every writer follows."""
+
+    topic: str
+    angle: str
+    outline: list[str] = Field(default_factory=list)
+
+
+class UsageEntry(BaseModel):
+    """One node's LLM spend, for the cost counter and the service comparison doc."""
+
+    node: str
+    cost_usd: float | None = None
+    latency_ms: float = 0.0
+
+
+# --------------------------------------------------------------------------- #
+# Reducers
+# --------------------------------------------------------------------------- #
+
+
+def merge_artifacts(left: dict[str, Artifact], right: dict[str, Artifact]) -> dict[str, Artifact]:
+    """Parallel writers each return only the artifacts they touched."""
+    return {**left, **right}
+
+
+def extend_or_reset(left: list[str], right: list[str] | None) -> list[str]:
+    """Append ids; the router sends None to start a fresh list for the new turn."""
+    return [] if right is None else [*left, *right]
+
+
+class ContentState(TypedDict, total=False):
+    # session
+    messages: Annotated[list[ChatMessage], operator.add]
+    artifacts: Annotated[dict[str, Artifact], merge_artifacts]
+    usage: Annotated[list[UsageEntry], operator.add]
+    # turn
+    route: RoutePlan
+    pending: list[Step]  # plan steps not run yet; the dispatcher routes to pending[0]
+    research: ResearchReport | None
+    brief: ContentBrief | None
+    changed: Annotated[list[str], extend_or_reset]  # artifact ids created or updated this turn
+
+
+# --------------------------------------------------------------------------- #
+# Artifact helpers
+# --------------------------------------------------------------------------- #
+
+
+def next_artifact_id(artifacts: dict[str, Artifact], artifact_type: ArtifactType) -> str:
+    """blog_1, blog_2, ... numbering continues from the highest existing id."""
+    prefix = ARTIFACT_PREFIX[artifact_type]
+    taken = [int(i.rsplit("_", 1)[1]) for i in artifacts if i.startswith(prefix + "_")]
+    return f"{prefix}_{max(taken, default=0) + 1}"
+
+
+def new_artifact(artifacts: dict[str, Artifact], artifact_type: ArtifactType, title: str, content: str) -> Artifact:
+    return Artifact(
+        id=next_artifact_id(artifacts, artifact_type),
+        type=artifact_type,
+        title=title,
+        versions=[ArtifactVersion(version=1, content=content)],
+    )
