@@ -13,7 +13,7 @@ says how updates combine (e.g. artifacts are merged by id).
 from __future__ import annotations
 
 import operator
-from typing import Annotated, Literal, TypedDict
+from typing import Annotated, Any, Literal, TypedDict
 
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from pydantic import BaseModel, Field
@@ -30,6 +30,9 @@ class ArtifactVersion(BaseModel):
     version: int
     content: str
     change_request: str | None = None  # what the user asked to change (None for v1)
+    # Writer-specific extras (plain JSON values only, so the checkpointer can store them),
+    # e.g. a blog's SEO metadata, measurements and cited sources.
+    metadata: dict[str, Any] = Field(default_factory=dict)
 
 
 class Artifact(BaseModel):
@@ -48,8 +51,10 @@ class Artifact(BaseModel):
         """What the router sees: id, type and title, not the content."""
         return ArtifactRef(id=self.id, type=self.type, title=self.title)
 
-    def with_new_version(self, content: str, change_request: str | None) -> Artifact:
-        version = ArtifactVersion(version=self.latest.version + 1, content=content, change_request=change_request)
+    def with_new_version(self, content: str, change_request: str | None,
+                         metadata: dict[str, Any] | None = None) -> Artifact:
+        version = ArtifactVersion(version=self.latest.version + 1, content=content,
+                                  change_request=change_request, metadata=metadata or {})
         return self.model_copy(update={"versions": [*self.versions, version]})
 
 
@@ -199,12 +204,13 @@ def next_artifact_id(artifacts: dict[str, Artifact], artifact_type: ArtifactType
     return f"{prefix}_{max(taken, default=0) + 1}"
 
 
-def new_artifact(artifacts: dict[str, Artifact], artifact_type: ArtifactType, title: str, content: str) -> Artifact:
+def new_artifact(artifacts: dict[str, Artifact], artifact_type: ArtifactType, title: str, content: str,
+                 metadata: dict[str, Any] | None = None) -> Artifact:
     return Artifact(
         id=next_artifact_id(artifacts, artifact_type),
         type=artifact_type,
         title=title,
-        versions=[ArtifactVersion(version=1, content=content)],
+        versions=[ArtifactVersion(version=1, content=content, metadata=metadata or {})],
     )
 
 

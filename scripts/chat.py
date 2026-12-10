@@ -1,4 +1,4 @@
-"""Chat with ContentAlchemy in the terminal (live router, research and strategist; writers are stubs for now).
+"""Chat with ContentAlchemy in the terminal (live router, research, strategist and blog; LinkedIn and image are stubs).
 
 Usage:
   .venv/bin/python scripts/chat.py                      # new session
@@ -9,7 +9,7 @@ Usage:
 
 In the chat:
   /artifacts         list artifacts and their versions
-  /show ID [N]       print an artifact (latest version, or version N)
+  /show ID [N]       print an artifact (latest version, or version N), with its SEO report for blogs
   /history           the conversation so far
   /route             the router's decision for the last message
   /brief             the strategist's brief for the last message
@@ -23,6 +23,7 @@ step, so quitting loses nothing. --memory keeps a session in memory only.
 import argparse
 import sys
 
+from contentalchemy.agents.blog_writer import BlogWriter
 from contentalchemy.agents.content_strategist import ContentStrategist
 from contentalchemy.agents.query_handler import QueryHandler
 from contentalchemy.agents.research_agent import SEARCH_PROVIDERS, make_research_agent
@@ -56,7 +57,7 @@ def main() -> int:
     except ProviderNotConfiguredError as e:
         print(f"❌ {e}. Copy .env.example to .env and add your key.")
         return 1
-    agents = {"strategist": ContentStrategist(llm)}
+    agents = {"strategist": ContentStrategist(llm), "blog": BlogWriter(llm)}
     if args.search != "stub":
         try:
             agents["research"] = make_research_agent(args.search, llm)
@@ -193,6 +194,25 @@ def show(session: ChatSession, args: list[str]) -> None:
     change = f"  (change: {version.change_request})" if version.change_request else ""
     print(f"  {artifact.id} v{version.version} — {artifact.title}{change}\n")
     print(version.content)
+    print_metadata(version.metadata)
+
+
+def print_metadata(meta: dict) -> None:
+    if not meta.get("seo"):
+        return
+    seo = meta["seo"]
+    print("\n---- SEO ----")
+    print(f"  slug: {meta['slug']}")
+    print(f"  meta title ({len(meta['meta_title'])}): {meta['meta_title']}")
+    print(f"  meta description ({len(meta['meta_description'])}): {meta['meta_description']}")
+    print(f"  keyword \"{seo['primary_keyword']}\": {seo['keyword_count']}× ({seo['keyword_density']}%)  "
+          f"words: {seo['word_count']}" + (f" (target {seo['target_words']})" if seo["target_words"] else "")
+          + f"  readability (Flesch): {seo['flesch_reading_ease']}")
+    for link in meta.get("internal_links", []):
+        print(f"  internal link idea: {link}")
+    print("  checks: " + ("all passed" if not seo["problems"] else ""))
+    for problem in seo["problems"]:
+        print(f"    ⚠ {problem}")
 
 
 if __name__ == "__main__":
