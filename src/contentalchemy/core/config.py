@@ -67,6 +67,9 @@ class Settings(BaseSettings):
     brands_file: str = "evals/datasets/brand_profiles.yaml"
     default_brand: str | None = None  # e.g. "brewly"; empty = neutral voice
 
+    # Web app: show LLM/image costs (sidebar meter, per-turn caption). Costs are always logged.
+    show_costs: bool = False
+
     # Where chat sessions are saved (LangGraph SQLite checkpointer), relative to the project root
     sessions_db: str = "data/sessions.sqlite"
 

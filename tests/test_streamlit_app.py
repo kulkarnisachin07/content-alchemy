@@ -82,3 +82,26 @@ def test_page_renders_with_a_brand_and_brand_can_change(app, monkeypatch):
     brand_box.set_value("tallyforge").run()
     assert not app.exception
     assert app.session_state.chat.brand.id == "tallyforge"
+
+
+def _shows_cost(at) -> bool:
+    texts = [c.value for c in at.caption] + [m.label for m in at.metric]
+    return any("$" in t or "cost" in t.lower() for t in texts)
+
+
+def test_costs_hidden_by_default(app, monkeypatch):
+    monkeypatch.delenv("SHOW_COSTS", raising=False)
+    app.run()
+    app.chat_input[0].set_value("Write a blog on cold brew").run()
+    assert not app.exception
+    assert not _shows_cost(app)
+    assert any("blog" in c.value for c in app.caption)  # the turn caption is still there, without cost
+
+
+def test_costs_shown_with_setting(app, monkeypatch):
+    monkeypatch.setenv("SHOW_COSTS", "true")
+    get_settings.cache_clear()
+    app.run()
+    app.chat_input[0].set_value("Write a blog on cold brew").run()
+    assert not app.exception
+    assert _shows_cost(app)

@@ -125,6 +125,12 @@ def brand_picker(chat: ChatSession) -> None:
 
 
 def cost_meter(chat: ChatSession, warnings: list[str]) -> None:
+    """Sidebar cost meter (only with SHOW_COSTS=true) and missing-key warnings."""
+    if not get_settings().show_costs:
+        with st.sidebar:
+            for warning in warnings:
+                st.warning(warning)
+        return
     usage = chat.state.get("usage", [])
     known = [u.cost_usd for u in usage if u.cost_usd is not None]
     with st.sidebar:
@@ -185,10 +191,11 @@ def run_turn(chat: ChatSession, text: str) -> None:
                 status.update(label="Something went wrong", state="error")
                 st.error(f"{type(e).__name__}: {e}")
                 return
-            cost = f"${turn.cost_usd:.4f}" if turn.cost_usd is not None else "cost unknown"
-            status.update(label=f"Done — {cost}", state="complete", expanded=False)
-    steps = " → ".join(s for s in turn.steps if s != "respond")
-    st.session_state.last_turn = f"{turn.route.intent} · {steps} · {cost}"
+            parts = [turn.route.intent, " → ".join(s for s in turn.steps if s != "respond")]
+            if get_settings().show_costs:
+                parts.append(f"${turn.cost_usd:.4f}" if turn.cost_usd is not None else "cost unknown")
+            status.update(label="Done", state="complete", expanded=False)
+    st.session_state.last_turn = " · ".join(parts)
     st.rerun()
 
 
