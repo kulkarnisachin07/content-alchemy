@@ -24,6 +24,7 @@ from pathlib import Path
 
 from pydantic import BaseModel, Field
 
+from contentalchemy.core.brand import BrandProfile, visual_guide
 from contentalchemy.core.models import RoutePlan
 from contentalchemy.integrations.base import LLMClient
 from contentalchemy.integrations.images import (
@@ -82,6 +83,7 @@ class ImageJob:
     current_prompt: str = ""
     change_request: str = ""
     target: Artifact | None = None
+    brand: BrandProfile | None = None
 
 
 class ImageGenerator:
@@ -130,7 +132,8 @@ class ImageGenerator:
 
     def make(self, job: ImageJob):
         response = self.llm.complete_structured(build_prompt(job), ImagePromptDraft, system=SYSTEM)
-        draft = response.parsed.model_copy(update={"prompt": finalise_prompt(response.parsed.prompt, job.style)})
+        prompt = finalise_prompt(response.parsed.prompt, job.style, job.brand)
+        draft = response.parsed.model_copy(update={"prompt": prompt})
 
         hit = self.store.get(draft.prompt, job.aspect_ratio)
         if hit is not None:
@@ -155,6 +158,13 @@ class ImageGenerator:
 
 
 def plan_jobs(state: ContentState) -> list[ImageJob]:
+    jobs = _plan_jobs(state)
+    for job in jobs:
+        job.brand = state.get("brand")
+    return jobs
+
+
+def _plan_jobs(state: ContentState) -> list[ImageJob]:
     route: RoutePlan = state["route"]
     artifacts = state.get("artifacts", {})
     brief: ContentBrief | None = state.get("brief")
@@ -219,6 +229,11 @@ def build_prompt(job: ImageJob) -> str:
                   f"Current prompt: {job.current_prompt}"]
     if job.style:
         lines.append(f"Style (follow exactly): {job.style}")
+    elif job.brand is not None:
+        lines.append(visual_guide(job.brand))
+    if job.brand is not None and job.style:  # the user's style wins; keep the brand's palette and limits
+        lines.append(f"Brand palette: {', '.join(job.brand.visual.primary_colors)}. "
+                     f"Avoid: {', '.join(job.brand.visual.avoid_in_images) or 'nothing extra'}.")
     if job.platform:
         lines.append(f"Where it will be used: {job.platform.replace('_', ' ')}")
     if job.brief is not None:
@@ -230,10 +245,13 @@ def build_prompt(job: ImageJob) -> str:
     return "\n".join(lines)
 
 
-def finalise_prompt(prompt: str, style: str) -> str:
+def finalise_prompt(prompt: str, style: str, brand: BrandProfile | None = None) -> str:
     prompt = " ".join(prompt.split())
     if style and style.lower() not in prompt.lower():
         prompt = f"{prompt} Style: {style}."
+    avoid = [a for a in (brand.visual.avoid_in_images if brand else []) if "text" not in a.lower()]
+    if avoid and "avoid:" not in prompt.lower():
+        prompt = f"{prompt} Avoid: {', '.join(avoid)}."
     if not re.search(r"\bno (visible )?(text|words|lettering)\b", prompt, re.I):
         prompt = f"{prompt} {NO_TEXT}"
     return prompt

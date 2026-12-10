@@ -27,6 +27,7 @@ from dataclasses import dataclass, field
 from pydantic import BaseModel, Field
 
 from contentalchemy.agents.research_agent import contains_number, numbers_in
+from contentalchemy.core.brand import BrandProfile, writer_guide
 from contentalchemy.core.models import RoutePlan
 from contentalchemy.integrations.base import LLMClient, StructuredResponse
 from contentalchemy.utils.seo import (
@@ -132,6 +133,7 @@ class PostJob:
     current_post: str = ""          # refine: the post as it is now
     change_request: str = ""
     target: Artifact | None = None  # refine: the artifact that gets a new version
+    brand: BrandProfile | None = None
 
 
 @dataclass
@@ -192,6 +194,13 @@ class BlogWriter:
 
 
 def plan_jobs(state: ContentState) -> list[PostJob]:
+    jobs = _plan_jobs(state)
+    for job in jobs:
+        job.brand = state.get("brand")
+    return jobs
+
+
+def _plan_jobs(state: ContentState) -> list[PostJob]:
     route: RoutePlan = state["route"]
     artifacts = state.get("artifacts", {})
     research: ResearchReport | None = state.get("research")
@@ -277,6 +286,8 @@ def build_prompt(job: PostJob) -> str:
         lines.append("Outline (one ## section each):\n" + "\n".join(f"- {h}" for h in job.outline))
     if job.series_note:
         lines.append(job.series_note)
+    if job.brand is not None:
+        lines += ["", "Write in this brand's voice:", writer_guide(job.brand), ""]
     if job.primary_keyword:
         lines.append(f"Primary keyword: {job.primary_keyword}")
     if job.secondary_keywords:
@@ -338,6 +349,7 @@ def assemble(draft: BlogDraft, job: PostJob) -> tuple[str, str, dict]:
     seo = analyse(content, meta_title, meta_description, job.primary_keyword, job.target_words)
     problems = list(seo.problems)
     problems += [f'cliché: "{p}"' for p in BANNED_PHRASES if p in content.lower()]
+    problems += brand_phrase_problems(content, job.brand)
     # A refine may keep the figures the post already had (checked when it was written).
     known = f"{job.facts}\n{job.current_post}"
     problems += [f"figure not found in the research: {f}" for f in unverified_figures(body, known)]
@@ -355,6 +367,14 @@ def assemble(draft: BlogDraft, job: PostJob) -> tuple[str, str, dict]:
         "seo": seo.model_dump(),
     }
     return title, content, metadata
+
+
+def brand_phrase_problems(content: str, brand: BrandProfile | None) -> list[str]:
+    """Phrases the brand profile says never to use."""
+    if brand is None:
+        return []
+    return [f'brand avoids "{p}"' for p in brand.avoid_phrases
+            if p.lower() not in BANNED_PHRASES and p.lower() in content.lower()]
 
 
 def unverified_figures(body: str, facts: str) -> list[str]:

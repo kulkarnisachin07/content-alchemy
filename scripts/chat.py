@@ -6,6 +6,7 @@ Usage:
   .venv/bin/python scripts/chat.py --thread 3f9a1c2e    # resume one (or name a new one)
   .venv/bin/python scripts/chat.py --say "Write a blog on cold brew" --say "Make it shorter"
   .venv/bin/python scripts/chat.py --search tavily      # research with Tavily (default serpapi; "stub" = no searches)
+  .venv/bin/python scripts/chat.py --brand brewly       # write as a brand (see /brand); default DEFAULT_BRAND
 
 In the chat:
   /artifacts         list artifacts and their versions
@@ -14,6 +15,7 @@ In the chat:
   /route             the router's decision for the last message
   /brief             the strategist's brief for the last message
   /open ID           open an image artifact in the default viewer
+  /brand [ID|none]   show the brand in use and the ones available, or switch brand
   /cost              LLM cost so far
   /help, /quit
 
@@ -30,6 +32,7 @@ from contentalchemy.agents.image_generator import make_image_agent
 from contentalchemy.agents.linkedin_writer import LinkedInWriter
 from contentalchemy.agents.query_handler import QueryHandler
 from contentalchemy.agents.research_agent import SEARCH_PROVIDERS, make_research_agent
+from contentalchemy.core.brand import get_brand, load_brands
 from contentalchemy.core.config import get_settings
 from contentalchemy.integrations.base import ProviderNotConfiguredError
 from contentalchemy.integrations.openai_client import OpenAIClient
@@ -45,6 +48,7 @@ def main() -> int:
     parser.add_argument("--thread", metavar="ID", help="resume this saved session (a new id starts a named session)")
     parser.add_argument("--list", action="store_true", help="list saved sessions and exit")
     parser.add_argument("--memory", action="store_true", help="don't save this session to disk")
+    parser.add_argument("--brand", metavar="ID", help="brand profile to write as (none = neutral voice)")
     parser.add_argument("--search", choices=[*SEARCH_PROVIDERS, "stub"], default="serpapi",
                         help="search provider for the research agent; stub = placeholder research")
     args = parser.parse_args()
@@ -75,6 +79,16 @@ def main() -> int:
     else:
         session = ChatSession.persistent(handler, db, thread_id=args.thread, agents=agents)
 
+    # --brand always applies; DEFAULT_BRAND only starts new sessions (a resumed one keeps its own brand)
+    brand_id = args.brand if args.brand is not None else (get_settings().default_brand if session.is_new else None)
+    if brand_id is not None:
+        try:
+            session.set_brand(get_brand(brand_id))
+        except KeyError as e:
+            print(f"❌ {e.args[0]}")
+            session.close()
+            return 1
+
     try:
         greet(session, saved=not args.memory)
         if args.say:
@@ -92,8 +106,10 @@ def main() -> int:
 
 def greet(session: ChatSession, saved: bool) -> None:
     where = "saved" if saved else "in memory only"
+    brand = session.brand
+    voice = f"writing as {brand.name}" if brand else "neutral voice (no brand)"
     if session.is_new:
-        print(f"ContentAlchemy chat — new session {session.thread_id} ({where}). Type /help for commands.")
+        print(f"ContentAlchemy chat — new session {session.thread_id} ({where}), {voice}. Type /help for commands.")
         return
     state = session.state
     turns = sum(1 for m in state["messages"] if m.role == "user")
@@ -170,6 +186,8 @@ def command(session: ChatSession, text: str) -> str | None:
     elif name == "/route":
         route = session.state.get("route")
         print(route.model_dump_json(indent=2, exclude_none=True) if route else "  (no message yet)")
+    elif name == "/brand":
+        brand_command(session, args)
     elif name == "/open":
         open_image(session, args)
     elif name == "/brief":
@@ -204,6 +222,21 @@ def show(session: ChatSession, args: list[str]) -> None:
     print(f"  {artifact.id} v{version.version} — {artifact.title}{change}\n")
     print(version.content)
     print_metadata(version.metadata)
+
+
+def brand_command(session: ChatSession, args: list[str]) -> None:
+    if args:
+        try:
+            session.set_brand(get_brand(args[0]))
+        except KeyError as e:
+            print(f"  {e.args[0]}")
+            return
+    brand = session.brand
+    print(f"  brand: {brand.name} ({brand.id}) — {brand.voice}" if brand else "  brand: none (neutral voice)")
+    if not args:
+        for b in load_brands(get_settings().brands_file).values():
+            print(f"    {b.id:<16} {b.name}: {b.industry}")
+        print("  switch with /brand ID, or /brand none")
 
 
 def open_image(session: ChatSession, args: list[str]) -> None:

@@ -18,6 +18,7 @@ from typing import Annotated, Any, Literal, TypedDict
 from langgraph.checkpoint.serde.jsonplus import JsonPlusSerializer
 from pydantic import BaseModel, Field
 
+from contentalchemy.core.brand import BrandProfile, ToneSliders, VisualIdentity
 from contentalchemy.core.models import ARTIFACT_PREFIX, ArtifactRef, ArtifactType, RouteParams, RoutePlan, Step
 
 
@@ -184,6 +185,7 @@ class ContentState(TypedDict, total=False):
     messages: Annotated[list[ChatMessage], operator.add]
     artifacts: Annotated[dict[str, Artifact], merge_artifacts]
     usage: Annotated[list[UsageEntry], operator.add]
+    brand: BrandProfile | None  # who we write as; None = neutral voice. Set by the session, kept across turns.
     # turn
     route: RoutePlan
     pending: list[Step]  # plan steps not run yet; the dispatcher routes to pending[0]
@@ -224,7 +226,7 @@ def new_artifact(artifacts: dict[str, Artifact], artifact_type: ArtifactType, ti
 # and will refuse them in a future version. Add new state models here.
 CHECKPOINT_TYPES: list[type[BaseModel]] = [
     ChatMessage, Artifact, ArtifactVersion, ResearchReport, Source, KeyPoint, Statistic, ContentBrief, SeriesPart,
-    UsageEntry, RoutePlan, RouteParams,
+    UsageEntry, RoutePlan, RouteParams, BrandProfile, ToneSliders, VisualIdentity,
 ]
 
 

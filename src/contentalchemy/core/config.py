@@ -59,6 +59,10 @@ class Settings(BaseSettings):
     search_cache_db: str = "data/search_cache.sqlite"
     search_cache_hours: float = 24
 
+    # Brand profiles (YAML with a top-level `profiles:` list) and the one used when none is chosen
+    brands_file: str = "evals/datasets/brand_profiles.yaml"
+    default_brand: str | None = None  # e.g. "brewly"; empty = neutral voice
+
     # Where chat sessions are saved (LangGraph SQLite checkpointer), relative to the project root
     sessions_db: str = "data/sessions.sqlite"
 

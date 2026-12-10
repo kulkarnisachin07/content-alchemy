@@ -19,6 +19,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
+from contentalchemy.core.brand import BrandProfile, ToneSliders, VisualIdentity  # noqa: F401 (re-exported)
 from contentalchemy.core.models import (
     ALLOWED_PARAMS,
     ARTIFACT_PREFIX,
@@ -40,53 +41,7 @@ class StrictModel(BaseModel):
 # --------------------------------------------------------------------------- #
 
 
-class ToneSliders(StrictModel):
-    """1–5 sliders. Rendered as sliders in the UI sidebar later."""
-
-    formality: int = Field(ge=1, le=5, description="1 = very casual, 5 = very formal")
-    enthusiasm: int = Field(ge=1, le=5, description="1 = understated, 5 = high energy")
-    technicality: int = Field(ge=1, le=5, description="1 = plain language, 5 = expert jargon OK")
-    humor: int = Field(ge=1, le=5, description="1 = none, 5 = playful throughout")
-
-
-class VisualIdentity(StrictModel):
-    primary_colors: list[str] = Field(min_length=1)
-    image_style: str
-    avoid_in_images: list[str] = Field(default_factory=list)
-
-    @field_validator("primary_colors")
-    @classmethod
-    def _hex(cls, colors: list[str]) -> list[str]:
-        for c in colors:
-            if not re.fullmatch(r"#[0-9A-Fa-f]{6}", c):
-                raise ValueError(f"'{c}' is not a #RRGGBB hex colour")
-        return colors
-
-
-class BrandProfile(StrictModel):
-    id: str = Field(pattern=r"^[a-z0-9_]+$")
-    name: str
-    kind: Literal["b2c", "b2b", "creator"]
-    industry: str
-    description: str
-    target_audience: str
-    tone: ToneSliders
-    voice_descriptors: list[str] = Field(min_length=2)
-    preferred_phrases: list[str] = Field(default_factory=list)
-    avoid_phrases: list[str] = Field(default_factory=list)
-    style_rules: list[str] = Field(min_length=1)
-    cta_style: str
-    default_hashtags: list[str] = Field(default_factory=list)
-    visual: VisualIdentity
-    sample_text: str = Field(min_length=80, description="A paragraph written in the brand voice")
-
-    @field_validator("default_hashtags")
-    @classmethod
-    def _hashtags(cls, tags: list[str]) -> list[str]:
-        for t in tags:
-            if not re.fullmatch(r"#[A-Za-z0-9]+", t):
-                raise ValueError(f"hashtag '{t}' must start with # and contain no spaces/punctuation")
-        return tags
+# ToneSliders, VisualIdentity and BrandProfile live in the app (contentalchemy.core.brand).
 
 
 class BrandProfileDataset(StrictModel):

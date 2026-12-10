@@ -310,7 +310,7 @@ Tip: start Phase 8's **service comparison** data collection in Phase 1 — log l
 ## 16. Backlog (to do next — not yet scheduled)
 
 **Brand support (any brand, not just the 3 eval brands)** — fits into Phase 4 (Quality & brand) / Phase 5 (UI):
-- [ ] **Generic default profile** — used when no brand is set, so quick requests work without setup.
+- [x] **Generic default profile** — used when no brand is set, so quick requests work without setup. (Done: no brand = neutral voice; `DEFAULT_BRAND` picks one for new sessions.)
 - [ ] **Save and switch between multiple brand profiles** — stored as YAML/JSON files or in SQLite; pick one per session.
 - [ ] **Bootstrap a profile from existing material** — paste an "About" page or a few past posts; an LLM drafts the `BrandProfile` for the user to review and edit.
 - [ ] **Make the limit explicit in the UI** — the profile controls voice/style, not company facts; for facts (products, prices, results) the assistant asks rather than invents.

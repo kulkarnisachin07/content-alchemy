@@ -21,6 +21,7 @@ from langgraph.checkpoint.memory import InMemorySaver
 from langgraph.checkpoint.sqlite import SqliteSaver
 
 from contentalchemy.agents.query_handler import QueryHandler
+from contentalchemy.core.brand import BrandProfile
 from contentalchemy.core.models import RoutePlan, Step
 from contentalchemy.workflow.graph import Agent, build_graph
 from contentalchemy.workflow.state import Artifact, ChatMessage, checkpoint_serializer
@@ -42,6 +43,16 @@ class ChatSession:
         self.graph = graph
         self.thread_id = thread_id or uuid.uuid4().hex[:8]
         self._connection = connection
+        self._brand_change: list[BrandProfile | None] = []  # applied with the next message
+
+    @property
+    def brand(self) -> BrandProfile | None:
+        """The brand in use: one set since the last message, else the saved one."""
+        return self._brand_change[-1] if self._brand_change else self.state.get("brand")
+
+    def set_brand(self, brand: BrandProfile | None) -> None:
+        """Write as this brand from the next message on (None = neutral voice). Saved with the session."""
+        self._brand_change = [brand]
 
     @classmethod
     def in_memory(cls, handler: QueryHandler, agents: dict[Step, Agent] | None = None) -> ChatSession:
@@ -89,7 +100,10 @@ class ChatSession:
         usage_before = len(self.state.get("usage", []))
         steps: list[str] = []
         message = ChatMessage(role="user", content=text)
-        for update in self.graph.stream({"messages": [message]}, self._config, stream_mode="updates"):
+        turn_input: dict = {"messages": [message]}
+        if self._brand_change:
+            turn_input["brand"] = self._brand_change.pop()
+        for update in self.graph.stream(turn_input, self._config, stream_mode="updates"):
             for node in update:
                 steps.append(node)
                 if on_step:

@@ -27,6 +27,7 @@ import re
 from pydantic import BaseModel, Field
 
 from contentalchemy.agents.research_agent import contains_number, numbers_in
+from contentalchemy.core.brand import BrandProfile, writer_guide
 from contentalchemy.core.models import RoutePlan
 from contentalchemy.integrations.base import LLMClient
 from contentalchemy.workflow.state import (
@@ -112,9 +113,10 @@ class ContentStrategist:
         research = state.get("research")
         source = artifacts.get(route.source_artifact_id or "")
 
-        prompt = build_prompt(topic, request, route, research, source)
+        brand = state.get("brand")
+        prompt = build_prompt(topic, request, route, research, source, brand)
         response = self.llm.complete_structured(prompt, BriefDraft, system=SYSTEM)
-        brief = finalise(response.parsed, topic, route, research)
+        brief = finalise(response.parsed, topic, route, research, brand)
         logger.info("topic=%r intent=%s parts=%d messages=%d latency_ms=%.0f",
                     topic, route.intent, len(brief.parts), len(brief.key_messages), response.latency_ms)
 
@@ -134,7 +136,8 @@ class ContentStrategist:
 
 
 def build_prompt(
-    topic: str, request: str, route: RoutePlan, research: ResearchReport | None, source: Artifact | None
+    topic: str, request: str, route: RoutePlan, research: ResearchReport | None, source: Artifact | None,
+    brand: BrandProfile | None = None,
 ) -> str:
     formats = [WRITER_FORMATS[s] for s in route.plan if s in WRITER_FORMATS]
     lines = [f"Topic: {topic}", f"User request: {request}"]
@@ -151,6 +154,8 @@ def build_prompt(
         lines.append("Stated by the user (follow exactly): "
                      + "; ".join(f"{k}: {', '.join(v) if isinstance(v, list) else v}" for k, v in stated.items()))
 
+    if brand is not None:
+        lines += ["", "Write the brief for this brand (the user's stated settings still win):", writer_guide(brand)]
     if research is not None and research.sources:
         lines += ["", "Research (cite as [n]):", "<<<", research.to_markdown(), ">>>"]
     else:
@@ -169,7 +174,8 @@ def build_prompt(
 _CITATION = re.compile(r"\s*\[(\d+(?:\s*,\s*\d+)*)\]")
 
 
-def finalise(draft: BriefDraft, topic: str, route: RoutePlan, research: ResearchReport | None) -> ContentBrief:
+def finalise(draft: BriefDraft, topic: str, route: RoutePlan, research: ResearchReport | None,
+             brand: BrandProfile | None = None) -> ContentBrief:
     params = route.params
     n_sources = len(research.sources) if research else 0
 
@@ -181,8 +187,9 @@ def finalise(draft: BriefDraft, topic: str, route: RoutePlan, research: Research
     return ContentBrief(
         topic=topic,
         angle=draft.angle.strip(),
-        audience=params.audience or draft.audience.strip(),
-        tone=params.tone or draft.tone.strip(),
+        # the user's words > the brand profile > the model's guess
+        audience=params.audience or (brand.target_audience if brand else "") or draft.audience.strip(),
+        tone=params.tone or (brand.voice if brand else "") or draft.tone.strip(),
         key_messages=_grounded_messages(draft.key_messages, research),
         outline=[h.strip() for h in draft.outline if h.strip()],
         primary_keyword=primary,

@@ -29,7 +29,13 @@ from dataclasses import dataclass, field
 
 from pydantic import BaseModel, Field
 
-from contentalchemy.agents.blog_writer import BANNED_PHRASES, research_facts, unverified_figures
+from contentalchemy.agents.blog_writer import (
+    BANNED_PHRASES,
+    brand_phrase_problems,
+    research_facts,
+    unverified_figures,
+)
+from contentalchemy.core.brand import BrandProfile, writer_guide
 from contentalchemy.core.models import RoutePlan
 from contentalchemy.integrations.base import LLMClient, StructuredResponse
 from contentalchemy.utils.linkedin import LENGTH_CHARS, MAX_CHARS, analyse_post, normalise_hashtags
@@ -133,6 +139,7 @@ class PostJob:
     hashtags: list[str] = field(default_factory=list)  # refine: keep these unless asked otherwise
     length_stated: bool = False     # only a length the user asked for is checked; short posts are fine
     personal: bool = False          # about the user's own experience: specifics must be placeholders
+    brand: BrandProfile | None = None
 
 
 @dataclass
@@ -184,6 +191,13 @@ class LinkedInWriter:
 
 
 def plan_jobs(state: ContentState) -> list[PostJob]:
+    jobs = _plan_jobs(state)
+    for job in jobs:
+        job.brand = state.get("brand")
+    return jobs
+
+
+def _plan_jobs(state: ContentState) -> list[PostJob]:
     route: RoutePlan = state["route"]
     artifacts = state.get("artifacts", {})
     research: ResearchReport | None = state.get("research")
@@ -284,6 +298,10 @@ def build_prompt(job: PostJob) -> str:
         lines.append(f"Working title: {job.title_hint}")
     if job.series_note:
         lines.append(job.series_note)
+    if job.brand is not None:
+        lines += ["", "Write in this brand's voice:", writer_guide(job.brand), ""]
+        if job.brand.default_hashtags:
+            lines.append(f"Include the brand hashtag {job.brand.default_hashtags[0]}.")
     if job.personal and not job.current_post:
         lines.append(PERSONAL_RULE)
     if job.target_chars:
@@ -315,12 +333,13 @@ _HASHTAG_LINE = re.compile(r"^(?:\s*#\w+)+\s*$", re.M)
 def assemble(draft: PostDraft, job: PostJob, n: int) -> tuple[str, str, dict]:
     hook = _clean(draft.hook)
     body = _HASHTAG_LINE.sub("", _clean(draft.body)).strip()
-    hashtags = normalise_hashtags(draft.hashtags or job.hashtags)
+    hashtags = with_brand_hashtag(normalise_hashtags(draft.hashtags or job.hashtags), job.brand)
     content = f"{hook}\n\n{body}\n\n{' '.join(hashtags)}".strip()
 
     report = analyse_post(hook, body, hashtags, job.target_chars if job.length_stated else None)
     problems = list(report.problems)
     problems += [f'cliché: "{p}"' for p in BANNED_PHRASES if p in content.lower()]
+    problems += brand_phrase_problems(content, job.brand)
     known = "\n".join([job.facts, job.source_material, job.current_post])
     problems += [f"figure not found in the research: {f}" for f in unverified_figures(f"{hook}\n{body}", known)]
     if job.personal and not job.current_post and not report.placeholders:
@@ -346,6 +365,15 @@ def assemble(draft: PostDraft, job: PostJob, n: int) -> tuple[str, str, dict]:
         "report": report.model_dump(),
     }
     return title, content, metadata
+
+
+def with_brand_hashtag(hashtags: list[str], brand: BrandProfile | None) -> list[str]:
+    """The brand's own hashtag (its first default) always appears, first; still at most 5."""
+    if brand is None or not brand.default_hashtags:
+        return hashtags
+    own = brand.default_hashtags[0]
+    rest = [t for t in hashtags if t.lower() != own.lower()]
+    return [own, *rest][:5]
 
 
 def _clean(text: str) -> str:
