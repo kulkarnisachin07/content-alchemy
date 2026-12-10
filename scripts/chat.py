@@ -30,6 +30,7 @@ from contentalchemy.agents.blog_writer import BlogWriter
 from contentalchemy.agents.content_strategist import ContentStrategist
 from contentalchemy.agents.image_generator import make_image_agent
 from contentalchemy.agents.linkedin_writer import LinkedInWriter
+from contentalchemy.agents.quality_gate import QualityGate
 from contentalchemy.agents.query_handler import QueryHandler
 from contentalchemy.agents.research_agent import SEARCH_PROVIDERS, make_research_agent
 from contentalchemy.core.brand import get_brand, load_brands
@@ -48,6 +49,7 @@ def main() -> int:
     parser.add_argument("--thread", metavar="ID", help="resume this saved session (a new id starts a named session)")
     parser.add_argument("--list", action="store_true", help="list saved sessions and exit")
     parser.add_argument("--memory", action="store_true", help="don't save this session to disk")
+    parser.add_argument("--no-quality", action="store_true", help="skip the quality gate (no judging or revising)")
     parser.add_argument("--brand", metavar="ID", help="brand profile to write as (none = neutral voice)")
     parser.add_argument("--search", choices=[*SEARCH_PROVIDERS, "stub"], default="serpapi",
                         help="search provider for the research agent; stub = placeholder research")
@@ -65,6 +67,10 @@ def main() -> int:
         print(f"❌ {e}. Copy .env.example to .env and add your key.")
         return 1
     agents = {"strategist": ContentStrategist(llm), "blog": BlogWriter(llm), "linkedin": LinkedInWriter(llm)}
+    settings = get_settings()
+    quality = None if args.no_quality else QualityGate(
+        llm, {"blog": agents["blog"], "linkedin": agents["linkedin"]},
+        threshold=settings.quality_threshold, max_revisions=settings.quality_max_revisions)
     try:
         agents["image"] = make_image_agent(llm)
     except ProviderNotConfiguredError as e:
@@ -75,9 +81,9 @@ def main() -> int:
         except ProviderNotConfiguredError as e:
             print(f"⚠️  {e}: research will use placeholder text. Add the key or pass --search tavily.")
     if args.memory:
-        session = ChatSession.in_memory(handler, agents)
+        session = ChatSession.in_memory(handler, agents, quality)
     else:
-        session = ChatSession.persistent(handler, db, thread_id=args.thread, agents=agents)
+        session = ChatSession.persistent(handler, db, thread_id=args.thread, agents=agents, quality=quality)
 
     # --brand always applies; DEFAULT_BRAND only starts new sessions (a resumed one keeps its own brand)
     brand_id = args.brand if args.brand is not None else (get_settings().default_brand if session.is_new else None)
@@ -252,7 +258,23 @@ def open_image(session: ChatSession, args: list[str]) -> None:
     print(f"  opened {path}")
 
 
+def print_quality(quality: dict) -> None:
+    status = "passed" if quality["passed"] else f"below {quality['threshold']}"
+    print(f"\n---- Quality: {quality['score']}/10 ({status}; revisions {quality['revisions']}, "
+          f"kept attempt {quality['kept_attempt']}) ----")
+    print("  " + "  ".join(f"{k.replace('_', ' ')} {v}" for k, v in quality["scores"].items()))
+    print("  attempts: " + " → ".join(f"{h['score']}{'' if h['passed'] else '✗'}" for h in quality["history"]))
+    for s in quality.get("strengths", []):
+        print(f"  + {s}")
+    for s in quality["suggestions"]:
+        print(f"  → {s}")
+    for b in quality["blocking"]:
+        print(f"  ⚠ blocking: {b}")
+
+
 def print_metadata(meta: dict) -> None:
+    if meta.get("quality"):
+        print_quality(meta["quality"])
     if meta.get("path") and meta.get("provider"):
         print(f"\n---- Image ----\n  {meta['width']}×{meta['height']} ({meta['aspect_ratio']})  "
               f"{meta['provider']} {meta['model']}" + ("  [from cache]" if meta.get("cached") else "")

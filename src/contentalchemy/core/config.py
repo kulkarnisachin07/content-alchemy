@@ -52,6 +52,10 @@ class Settings(BaseSettings):
     openai_image_quality: Literal["low", "medium", "high"] = "low"
     image_dir: str = "data/images"
 
+    # Quality gate: pass mark (weighted judge score, 1-10) and revisions allowed per artifact
+    quality_threshold: float = 7.0
+    quality_max_revisions: int = 2
+
     # Research agent preset: "lite" (1 LLM call, small prompt; for demos) or "full"
     research_mode: Literal["lite", "full"] = "lite"
 

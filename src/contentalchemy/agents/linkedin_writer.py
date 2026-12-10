@@ -178,6 +178,12 @@ class LinkedInWriter:
                            latency_ms=max(w.response.latency_ms for w in written))
         return {"artifacts": created, "changed": list(created), "usage": [usage]}
 
+    def revise(self, state: ContentState, artifact: Artifact, feedback: str) -> tuple[str, dict, float | None]:
+        """Rewrite this turn's version of `artifact` from quality feedback: (content, metadata, cost)."""
+        written = self.write(revision_job(state, artifact, feedback))
+        _, content, metadata = written.posts[0]
+        return content, metadata, written.response.cost_usd
+
     def write(self, job: PostJob) -> Written:
         response = self.llm.complete_structured(build_prompt(job), LinkedInDraft, system=SYSTEM)
         drafts = response.parsed.posts[: job.variants]
@@ -258,6 +264,23 @@ def _plan_jobs(state: ContentState) -> list[PostJob]:
                     source_material=source.latest.content[:SOURCE_ARTIFACT_CHARS] if source else "")]
 
 
+def revision_job(state: ContentState, artifact: Artifact, feedback: str) -> PostJob:
+    """A revise job for the quality gate: same sources, hashtags, brief and brand; the feedback is the change."""
+    meta = artifact.latest.metadata
+    research: ResearchReport | None = state.get("research")
+    request = next((m.content for m in reversed(state.get("messages", [])) if m.role == "user"), "")
+    report = meta.get("report") or {}
+    facts = "\n\n".join(x for x in (research_facts(research) if research else "", artifact.latest.content) if x)
+    return PostJob(
+        topic=artifact.title, request=request, variants=1, target_chars=report.get("target_chars"),
+        sources=[Source(**s) for s in meta.get("sources", [])], facts=facts, brief=state.get("brief"),
+        current_post=_post_text(artifact.latest.content), change_request=feedback, target=artifact,
+        hashtags=meta.get("hashtags", []), carousel=bool(meta.get("carousel")),
+        length_stated=report.get("target_chars") is not None,
+        personal=bool(PERSONAL_PRONOUN.search(request) and PERSONAL_TOPIC.search(request)), brand=state.get("brand"),
+    )
+
+
 def _latest_blogs(artifacts: dict[str, Artifact], n: int | None) -> list[Artifact]:
     blogs = sorted((a for a in artifacts.values() if a.type == "blog"), key=lambda a: int(a.id.rsplit("_", 1)[1]))
     return blogs[-n:] if n else blogs[-3:]
@@ -302,7 +325,7 @@ def build_prompt(job: PostJob) -> str:
         lines += ["", "Write in this brand's voice:", writer_guide(job.brand), ""]
         if job.brand.default_hashtags:
             lines.append(f"Include the brand hashtag {job.brand.default_hashtags[0]}.")
-    if job.personal and not job.current_post:
+    if job.personal:
         lines.append(PERSONAL_RULE)
     if job.target_chars:
         lines.append(f"Length: about {job.target_chars} characters before the hashtags.")
@@ -342,7 +365,7 @@ def assemble(draft: PostDraft, job: PostJob, n: int) -> tuple[str, str, dict]:
     problems += brand_phrase_problems(content, job.brand)
     known = "\n".join([job.facts, job.source_material, job.current_post])
     problems += [f"figure not found in the research: {f}" for f in unverified_figures(f"{hook}\n{body}", known)]
-    if job.personal and not job.current_post and not report.placeholders:
+    if job.personal and not report.placeholders:
         problems.append("about the user's own experience but has no [placeholders]: details may be invented")
     report = report.model_copy(update={"problems": problems})
 

@@ -179,6 +179,11 @@ class BlogWriter:
                            latency_ms=max(w.response.latency_ms for w in written))
         return {"artifacts": created, "changed": list(created), "usage": [usage]}
 
+    def revise(self, state: ContentState, artifact: Artifact, feedback: str) -> tuple[str, dict, float | None]:
+        """Rewrite this turn's version of `artifact` from quality feedback: (content, metadata, cost)."""
+        written = self.write(revision_job(state, artifact, feedback))
+        return written.content, written.metadata, written.response.cost_usd
+
     def write(self, job: PostJob) -> Written:
         response = self.llm.complete_structured(build_prompt(job), BlogDraft, system=SYSTEM)
         title, content, metadata = assemble(response.parsed, job)
@@ -253,6 +258,22 @@ def _refine_job(target: Artifact, research: ResearchReport | None, request: str,
         topic=target.title, request=request, target_words=target_words, sources=sources, facts=facts,
         primary_keyword=meta.get("primary_keyword", ""), secondary_keywords=meta.get("secondary_keywords", []),
         current_post=_without_sources(target.latest.content), change_request=change, target=target,
+    )
+
+
+def revision_job(state: ContentState, artifact: Artifact, feedback: str) -> PostJob:
+    """A revise job for the quality gate: same sources, keywords, brief and brand; the feedback is the change."""
+    meta = artifact.latest.metadata
+    research: ResearchReport | None = state.get("research")
+    sources = [Source(**s) for s in meta.get("sources", [])]
+    same_numbering = research is not None and [s.url for s in research.sources] == [s.url for s in sources]
+    request = next((m.content for m in reversed(state.get("messages", [])) if m.role == "user"), "")
+    return PostJob(
+        topic=artifact.title, request=request, target_words=(meta.get("seo") or {}).get("target_words"),
+        sources=sources, facts=research_facts(research) if same_numbering else "",
+        primary_keyword=meta.get("primary_keyword", ""), secondary_keywords=meta.get("secondary_keywords", []),
+        brief=state.get("brief"), current_post=_without_sources(artifact.latest.content),
+        change_request=feedback, target=artifact, brand=state.get("brand"),
     )
 
 

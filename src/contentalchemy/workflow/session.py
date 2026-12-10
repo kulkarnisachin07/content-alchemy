@@ -55,10 +55,11 @@ class ChatSession:
         self._brand_change = [brand]
 
     @classmethod
-    def in_memory(cls, handler: QueryHandler, agents: dict[Step, Agent] | None = None) -> ChatSession:
+    def in_memory(cls, handler: QueryHandler, agents: dict[Step, Agent] | None = None,
+                  quality: Agent | None = None) -> ChatSession:
         """A session whose memory lasts as long as this process."""
         checkpointer = InMemorySaver(serde=checkpoint_serializer())
-        return cls(build_graph(handler, agents, checkpointer=checkpointer))
+        return cls(build_graph(handler, agents, checkpointer=checkpointer, quality=quality))
 
     @classmethod
     def persistent(
@@ -67,11 +68,12 @@ class ChatSession:
         db_path: str | Path,
         thread_id: str | None = None,
         agents: dict[Step, Agent] | None = None,
+        quality: Agent | None = None,
     ) -> ChatSession:
         """A session saved to SQLite. Pass the thread_id of an earlier session to resume it."""
         connection = open_db(db_path)
         checkpointer = SqliteSaver(connection, serde=checkpoint_serializer())
-        return cls(build_graph(handler, agents, checkpointer=checkpointer), thread_id, connection)
+        return cls(build_graph(handler, agents, checkpointer=checkpointer, quality=quality), thread_id, connection)
 
     @property
     def is_new(self) -> bool:
