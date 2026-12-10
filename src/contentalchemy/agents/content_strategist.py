@@ -83,7 +83,8 @@ Rules:
 - Outline: 4-6 section headings in a logical order, for the main piece.
 - Keywords: a primary search phrase people actually type, plus related phrases.
 - CTA: one concrete next step for the reader that fits the audience.
-- Series: plan exactly the number of parts asked for. Each part covers a distinct
+- Series: plan exactly the number of parts asked for. If the user names the parts or
+  their topics, use exactly those, in the user's order, with no extra intro part. Each part covers a distinct
   sub-topic, in an order where each builds on the one before; no part repeats
   another's material. Each part except the last has a one-sentence bridge to the next.
 - Content ideas (research requests only): 3 specific pieces the team could make

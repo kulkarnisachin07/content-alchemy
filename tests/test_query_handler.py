@@ -307,3 +307,47 @@ def test_user_prompt_lists_artifacts_history_and_message():
 def test_user_prompt_with_empty_context_says_none():
     prompt = build_user_prompt("Hi", RouteContext())
     assert prompt.count("- none") == 2
+
+
+@pytest.mark.parametrize("plan, intent, expected_plan", [
+    (["research", "strategist", "linkedin"], "linkedin", ["research", "linkedin"]),
+    (["linkedin"], "linkedin", ["linkedin"]),
+    (["strategist", "blog"], "blog", ["research", "strategist", "blog"]),
+])
+def test_multi_with_one_format_and_variants_becomes_that_format(plan, intent, expected_plan):
+    from contentalchemy.agents.query_handler import normalise
+
+    route = RoutePlan(intent="multi", plan=plan, topic="side projects", params=RouteParams(num_variants=3))
+    fixed = normalise(route, "Give me 3 LinkedIn post options about side projects")
+    assert (fixed.intent, fixed.plan, fixed.params.num_variants) == (intent, expected_plan, 3)
+
+
+def test_report_plus_one_format_stays_multi():
+    from contentalchemy.agents.query_handler import normalise
+
+    route = RoutePlan(intent="multi", plan=["research", "strategist", "linkedin"], topic="x")
+    assert normalise(route, "A research report and a LinkedIn post on x").intent == "multi"
+
+
+def blogs_context(n):
+    return RouteContext(artifacts=[ArtifactRef(id=f"blog_{i}", type="blog", title=f"Part {i}") for i in range(1, n + 1)])
+
+
+@pytest.mark.parametrize("route", [
+    RoutePlan(intent="linkedin", plan=["linkedin"], params=RouteParams(num_variants=3)),
+    RoutePlan(intent="linkedin", plan=["linkedin"]),
+])
+def test_teaser_for_each_part_of_a_blog_series_becomes_a_series(route):
+    from contentalchemy.agents.query_handler import normalise
+
+    fixed = normalise(route, "Write a LinkedIn teaser for each part.", blogs_context(3))
+    assert (fixed.intent, fixed.plan, fixed.params.n_parts, fixed.params.num_variants) == \
+        ("series", ["linkedin"], 3, None)
+    assert find_problems(fixed, blogs_context(3), "Write a LinkedIn teaser for each part.") == []
+
+
+def test_each_part_without_existing_blogs_is_left_alone():
+    from contentalchemy.agents.query_handler import normalise
+
+    route = RoutePlan(intent="linkedin", plan=["linkedin"], params=RouteParams(num_variants=3))
+    assert normalise(route, "Write a LinkedIn teaser for each part.", blogs_context(1)).intent == "linkedin"

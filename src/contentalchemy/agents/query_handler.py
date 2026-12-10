@@ -236,28 +236,55 @@ def normalise(route: RoutePlan, message: str = "", context: RouteContext | None 
     """Fix harmless slips deterministically instead of spending a retry on them."""
     context = context or RouteContext()
     plan = sorted(set(route.plan), key=STEP_ORDER.__getitem__)  # dedupe + canonical order
-    if route.intent in NO_CONTENT_INTENTS:
+    intent = route.intent
+    if intent in NO_CONTENT_INTENTS:
         plan = []
+    # "3 LinkedIn post options" is variants of one format, not several formats: the model
+    # sometimes calls it multi. One writer + num_variants -> that format's intent and plan.
+    writers = [s for s in plan if s in WRITER_INTENT_PLAN]
+    if intent == "multi" and len(writers) == 1 and (route.params.num_variants or 0) > 1:
+        intent = writers[0]
+        plan = WRITER_INTENT_PLAN[intent](plan)
+    # "a LinkedIn teaser for each part" after a blog series: one post per existing blog, i.e. a
+    # series built from them, not N variants of one post.
+    blogs = [a for a in context.artifacts if a.type == "blog"]
+    series_fix: dict = {}
+    if intent in ("linkedin", "multi") and len(blogs) >= 2 and EACH_PART.search(message) and writers:
+        intent, plan = "series", [s for s in plan if s in writers]
+        series_fix = {"n_parts": route.params.n_parts or len(blogs), "num_variants": None}
     # A multi plan that researches must brief its writers via the strategist,
     # so all formats share one angle (research -> linkedin -> image is invalid).
-    if route.intent == "multi" and "research" in plan and "strategist" not in plan:
+    if intent == "multi" and "research" in plan and "strategist" not in plan:
         plan = sorted([*plan, "strategist"], key=STEP_ORDER.__getitem__)
 
-    params = _drop_invented_params(route.params, route.intent, plan, [message, *context.prior_messages])
+    params = _drop_invented_params(route.params.model_copy(update=series_fix), intent, plan,
+                                   [message, *context.prior_messages])
     if params.word_count is not None and params.length is not None:
         params = params.model_copy(update={"length": None})  # an explicit number wins
 
     # Only refine edits a target. Elsewhere a target is the model's way of naming
     # the artifact it builds from ("turn this into a post"), i.e. the source.
     target, source = route.target_artifact_id, route.source_artifact_id
-    if route.intent != "refine" and target is not None:
-        if route.intent not in NO_CONTENT_INTENTS:
+    if intent != "refine" and target is not None:
+        if intent not in NO_CONTENT_INTENTS:
             source = source or target
         target = None
-    return route.model_copy(
-        update={"plan": plan, "params": params, "target_artifact_id": target, "source_artifact_id": source}
-    )
+    if series_fix and not source and not route.topic:  # the series the posts are built from
+        source = blogs[-series_fix["n_parts"]].id if series_fix["n_parts"] <= len(blogs) else blogs[0].id
+    return route.model_copy(update={
+        "intent": intent, "plan": plan, "params": params, "target_artifact_id": target, "source_artifact_id": source,
+    })
 
+
+EACH_PART = re.compile(r"\b(each|every)\s+(part|post|blog|article|one|of (them|those|the (parts|posts|blogs)))\b",
+                       re.I)
+
+# Single-format intents and their plan, given the plan the model proposed.
+WRITER_INTENT_PLAN = {
+    "blog": lambda plan: ["research", "strategist", "blog"],  # blogs are always research-backed
+    "linkedin": lambda plan: ["research", "linkedin"] if "research" in plan else ["linkedin"],
+    "image": lambda plan: ["image"],
+}
 
 IMAGE_PARAMS = ("style", "aspect_ratio", "platform_target")
 EMPTY_WORDS = {"", "null", "none", "n/a", "unspecified", "not specified"}
