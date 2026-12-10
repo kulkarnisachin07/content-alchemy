@@ -1,4 +1,4 @@
-"""Chat with ContentAlchemy in the terminal (live router, research, strategist and blog; LinkedIn and image are stubs).
+"""Chat with ContentAlchemy in the terminal (all agents live except image, which is still a stub).
 
 Usage:
   .venv/bin/python scripts/chat.py                      # new session
@@ -9,7 +9,7 @@ Usage:
 
 In the chat:
   /artifacts         list artifacts and their versions
-  /show ID [N]       print an artifact (latest version, or version N), with its SEO report for blogs
+  /show ID [N]       print an artifact (latest version, or version N), with its checks (SEO, LinkedIn rules)
   /history           the conversation so far
   /route             the router's decision for the last message
   /brief             the strategist's brief for the last message
@@ -25,6 +25,7 @@ import sys
 
 from contentalchemy.agents.blog_writer import BlogWriter
 from contentalchemy.agents.content_strategist import ContentStrategist
+from contentalchemy.agents.linkedin_writer import LinkedInWriter
 from contentalchemy.agents.query_handler import QueryHandler
 from contentalchemy.agents.research_agent import SEARCH_PROVIDERS, make_research_agent
 from contentalchemy.core.config import get_settings
@@ -57,7 +58,7 @@ def main() -> int:
     except ProviderNotConfiguredError as e:
         print(f"❌ {e}. Copy .env.example to .env and add your key.")
         return 1
-    agents = {"strategist": ContentStrategist(llm), "blog": BlogWriter(llm)}
+    agents = {"strategist": ContentStrategist(llm), "blog": BlogWriter(llm), "linkedin": LinkedInWriter(llm)}
     if args.search != "stub":
         try:
             agents["research"] = make_research_agent(args.search, llm)
@@ -198,6 +199,8 @@ def show(session: ChatSession, args: list[str]) -> None:
 
 
 def print_metadata(meta: dict) -> None:
+    if meta.get("report"):
+        print_linkedin_metadata(meta)
     if not meta.get("seo"):
         return
     seo = meta["seo"]
@@ -212,6 +215,23 @@ def print_metadata(meta: dict) -> None:
         print(f"  internal link idea: {link}")
     print("  checks: " + ("all passed" if not seo["problems"] else ""))
     for problem in seo["problems"]:
+        print(f"    ⚠ {problem}")
+
+
+def print_linkedin_metadata(meta: dict) -> None:
+    report = meta["report"]
+    print("\n---- LinkedIn ----")
+    target = f" (target {report['target_chars']})" if report["target_chars"] else ""
+    print(f"  {report['chars']} chars{target}, hook {report['hook_chars']} chars, {report['hashtags']} hashtags"
+          + (f", built from {meta['built_from']}" if meta.get("built_from") else ""))
+    if report["placeholders"]:
+        print(f"  fill in before posting: {', '.join(report['placeholders'])}")
+    for n, slide in enumerate(meta.get("carousel", []), 1):
+        print(f"  carousel slide {n}: {slide}")
+    if meta.get("first_comment"):
+        print("  first comment:\n    " + meta["first_comment"].replace("\n", "\n    "))
+    print("  checks: " + ("all passed" if not report["problems"] else ""))
+    for problem in report["problems"]:
         print(f"    ⚠ {problem}")
 
 
