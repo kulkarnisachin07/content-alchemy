@@ -125,3 +125,40 @@ def test_saved_sessions_are_listed_newest_first(tmp_path):
     assert [s.thread_id for s in sessions] == ["newer", "older"]
     assert (sessions[1].turns, sessions[1].artifacts, sessions[1].last_message) == (2, 1, "Make it shorter")
     assert (sessions[0].turns, sessions[0].artifacts) == (1, 0)
+
+
+def test_save_edit_adds_a_version_and_keeps_memory():
+    session, _ = new_session()
+    session.send("Write a blog on cold brew")
+    before = session.artifacts["blog_1"]
+
+    edited = session.save_edit("blog_1", "# My own words\n\nShort.")
+
+    assert [v.version for v in edited.versions] == [1, 2]
+    stored = session.artifacts["blog_1"]
+    assert stored.latest.content == "# My own words\n\nShort."
+    assert stored.latest.change_request == "edited by hand"
+    assert stored.versions[0].content == before.latest.content
+    # the next turn still works and still sees the artifact
+    turn = session.send("Make it shorter")
+    assert turn.route.target_artifact_id == "blog_1"
+    assert session.artifacts["blog_1"].latest.version == 3
+
+
+def test_save_edit_drops_reports_of_the_old_text_and_ignores_no_change():
+    session, _ = new_session()
+    session.send("Write a blog on cold brew")
+    artifact = session.artifacts["blog_1"]
+    meta = {"quality": {"score": 8}, "seo": {}, "report": {}, "sources": [{"title": "t", "url": "u"}]}
+    session.graph.update_state(session._config, {"artifacts": {"blog_1": artifact.with_new_version("x", None, meta)}},
+                               as_node="respond")
+
+    assert session.save_edit("blog_1", "x").latest.version == 2  # unchanged text: no new version
+    edited = session.save_edit("blog_1", "y")
+    assert edited.latest.metadata == {"sources": [{"title": "t", "url": "u"}]}
+
+
+def test_save_edit_unknown_artifact():
+    session, _ = new_session()
+    with pytest.raises(KeyError):
+        session.save_edit("blog_9", "x")

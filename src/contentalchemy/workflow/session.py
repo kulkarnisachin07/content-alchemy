@@ -97,6 +97,22 @@ class ChatSession:
     def artifacts(self) -> dict[str, Artifact]:
         return self.state.get("artifacts", {})
 
+    def save_edit(self, artifact_id: str, content: str, note: str = "edited by hand") -> Artifact:
+        """Save the user's own edit as a new version of an artifact (nothing is overwritten).
+
+        Metadata (sources, image path, ...) is carried over, minus the reports that described
+        the old text (quality, SEO, LinkedIn checks), since they no longer apply."""
+        artifact = self.artifacts.get(artifact_id)
+        if artifact is None:
+            raise KeyError(f"no artifact {artifact_id}")
+        if content == artifact.latest.content:
+            return artifact
+        stale = {"quality", "seo", "report"}
+        metadata = {k: v for k, v in artifact.latest.metadata.items() if k not in stale}
+        updated = artifact.with_new_version(content, note, metadata)
+        self.graph.update_state(self._config, {"artifacts": {artifact_id: updated}}, as_node="respond")
+        return updated
+
     def send(self, text: str, on_step: Callable[[str], None] | None = None) -> TurnResult:
         """Run one turn. `on_step(node)` is called as each node finishes."""
         usage_before = len(self.state.get("usage", []))

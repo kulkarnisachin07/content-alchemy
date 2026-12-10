@@ -124,6 +124,7 @@ def test_research_request_writes_report_with_content_ideas_before_sources():
 
     assert update["changed"] == ["research_1"] and artifact.title == "Research: AI in marketing"
     assert body.index("## Content ideas") < body.index("## Sources") < body.index("## Research notes")
+    assert [s["url"] for s in artifact.latest.metadata["sources"]] == [s.url for s in RESEARCH.sources]
     assert "- LinkedIn: poll on AI use" in body
     assert update["brief"].content_ideas == DRAFT.content_ideas
 

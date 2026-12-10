@@ -17,6 +17,8 @@ dependencies = [
     "langgraph>=1.0",
     "langgraph-checkpoint-sqlite>=2.0",
     "pillow>=11.0",
+    "streamlit>=1.50",
+    "markdown>=3.6",
 ]
 
 [project.optional-dependencies]

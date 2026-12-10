@@ -262,7 +262,9 @@ def research_artifact(
     if brief.content_ideas:
         ideas = "\n".join(f"- {idea}" for idea in brief.content_ideas)
         body = _insert_before(body, "## Sources", f"## Content ideas\n*Angle:* {brief.angle}\n\n{ideas}\n\n")
-    return new_artifact(artifacts, "research_report", f"Research: {topic}", body)
+    # sources in metadata so the UI and exports can link the [n] citations
+    metadata = {"sources": [s.model_dump() for s in research.sources]} if research else {}
+    return new_artifact(artifacts, "research_report", f"Research: {topic}", body, metadata)
 
 
 def _insert_before(text: str, heading: str, block: str) -> str:

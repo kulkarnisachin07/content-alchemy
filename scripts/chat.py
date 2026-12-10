@@ -26,17 +26,11 @@ step, so quitting loses nothing. --memory keeps a session in memory only.
 import argparse
 import sys
 
-from contentalchemy.agents.blog_writer import BlogWriter
-from contentalchemy.agents.content_strategist import ContentStrategist
-from contentalchemy.agents.image_generator import make_image_agent
-from contentalchemy.agents.linkedin_writer import LinkedInWriter
-from contentalchemy.agents.quality_gate import QualityGate
-from contentalchemy.agents.query_handler import QueryHandler
-from contentalchemy.agents.research_agent import SEARCH_PROVIDERS, make_research_agent
+from contentalchemy.agents.research_agent import SEARCH_PROVIDERS
 from contentalchemy.core.brand import get_brand, load_brands
 from contentalchemy.core.config import get_settings
 from contentalchemy.integrations.base import ProviderNotConfiguredError
-from contentalchemy.integrations.openai_client import OpenAIClient
+from contentalchemy.workflow.factory import build_components
 from contentalchemy.workflow.session import ChatSession, list_sessions
 
 HELP = __doc__.split("In the chat:")[1].split("Sessions are saved")[0].rstrip()
@@ -61,25 +55,13 @@ def main() -> int:
         return 0
 
     try:
-        llm = OpenAIClient()
-        handler = QueryHandler(llm)
+        parts = build_components(args.search, quality=not args.no_quality)
     except ProviderNotConfiguredError as e:
         print(f"❌ {e}. Copy .env.example to .env and add your key.")
         return 1
-    agents = {"strategist": ContentStrategist(llm), "blog": BlogWriter(llm), "linkedin": LinkedInWriter(llm)}
-    settings = get_settings()
-    quality = None if args.no_quality else QualityGate(
-        llm, {"blog": agents["blog"], "linkedin": agents["linkedin"]},
-        threshold=settings.quality_threshold, max_revisions=settings.quality_max_revisions)
-    try:
-        agents["image"] = make_image_agent(llm)
-    except ProviderNotConfiguredError as e:
-        print(f"⚠️  {e}: images will be placeholders. Add CLOUDFLARE_* or OPENAI_API_KEY to .env.")
-    if args.search != "stub":
-        try:
-            agents["research"] = make_research_agent(args.search, llm)
-        except ProviderNotConfiguredError as e:
-            print(f"⚠️  {e}: research will use placeholder text. Add the key or pass --search tavily.")
+    for warning in parts.warnings:
+        print(f"⚠️  {warning}")
+    handler, agents, quality = parts.handler, parts.agents, parts.quality
     if args.memory:
         session = ChatSession.in_memory(handler, agents, quality)
     else:

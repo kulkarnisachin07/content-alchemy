@@ -23,3 +23,6 @@ data/
 
 # Course material — not ours to publish
 Problem Statement*.pdf
+
+# Streamlit secrets (never commit)
+.streamlit/secrets.toml
