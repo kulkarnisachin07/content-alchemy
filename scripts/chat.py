@@ -1,4 +1,4 @@
-"""Chat with ContentAlchemy in the terminal (all agents live except image, which is still a stub).
+"""Chat with ContentAlchemy in the terminal (all six agents live).
 
 Usage:
   .venv/bin/python scripts/chat.py                      # new session
@@ -13,6 +13,7 @@ In the chat:
   /history           the conversation so far
   /route             the router's decision for the last message
   /brief             the strategist's brief for the last message
+  /open ID           open an image artifact in the default viewer
   /cost              LLM cost so far
   /help, /quit
 
@@ -25,6 +26,7 @@ import sys
 
 from contentalchemy.agents.blog_writer import BlogWriter
 from contentalchemy.agents.content_strategist import ContentStrategist
+from contentalchemy.agents.image_generator import make_image_agent
 from contentalchemy.agents.linkedin_writer import LinkedInWriter
 from contentalchemy.agents.query_handler import QueryHandler
 from contentalchemy.agents.research_agent import SEARCH_PROVIDERS, make_research_agent
@@ -59,6 +61,10 @@ def main() -> int:
         print(f"❌ {e}. Copy .env.example to .env and add your key.")
         return 1
     agents = {"strategist": ContentStrategist(llm), "blog": BlogWriter(llm), "linkedin": LinkedInWriter(llm)}
+    try:
+        agents["image"] = make_image_agent(llm)
+    except ProviderNotConfiguredError as e:
+        print(f"⚠️  {e}: images will be placeholders. Add CLOUDFLARE_* or OPENAI_API_KEY to .env.")
     if args.search != "stub":
         try:
             agents["research"] = make_research_agent(args.search, llm)
@@ -164,6 +170,8 @@ def command(session: ChatSession, text: str) -> str | None:
     elif name == "/route":
         route = session.state.get("route")
         print(route.model_dump_json(indent=2, exclude_none=True) if route else "  (no message yet)")
+    elif name == "/open":
+        open_image(session, args)
     elif name == "/brief":
         brief = session.state.get("brief")
         print(brief.to_markdown() if brief else "  (no brief this turn: the plan had no strategist step)")
@@ -198,7 +206,25 @@ def show(session: ChatSession, args: list[str]) -> None:
     print_metadata(version.metadata)
 
 
+def open_image(session: ChatSession, args: list[str]) -> None:
+    import subprocess
+
+    artifact = session.artifacts.get(args[0]) if args else None
+    path = artifact.latest.metadata.get("path") if artifact else None
+    if not path:
+        print("  usage: /open IMAGE_ID (see /artifacts)")
+        return
+    opener = {"darwin": "open", "win32": "start"}.get(sys.platform, "xdg-open")
+    subprocess.run([opener, path], check=False)
+    print(f"  opened {path}")
+
+
 def print_metadata(meta: dict) -> None:
+    if meta.get("path") and meta.get("provider"):
+        print(f"\n---- Image ----\n  {meta['width']}×{meta['height']} ({meta['aspect_ratio']})  "
+              f"{meta['provider']} {meta['model']}" + ("  [from cache]" if meta.get("cached") else "")
+              + (f"\n  fallback: {meta['fallback_reason']}" if meta.get("fallback_reason") else "")
+              + f"\n  file: {meta['path']}\n  alt: {meta['alt_text']}")
     if meta.get("report"):
         print_linkedin_metadata(meta)
     if not meta.get("seo"):

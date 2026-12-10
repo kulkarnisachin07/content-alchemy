@@ -84,6 +84,7 @@ def make_router_node(handler: QueryHandler) -> Agent:
             "research": None,
             "brief": None,
             "changed": None,
+            "notices": None,
             "usage": [UsageEntry(node="router", cost_usd=result.cost_usd, latency_ms=result.latency_ms)],
         }
 
@@ -124,6 +125,7 @@ def respond(state: ContentState) -> dict:
             a = artifacts[artifact_id]
             verb = "Created" if a.latest.version == 1 else f"Updated to v{a.latest.version}:"
             lines.append(f"- {verb} {a.id} ({a.type.replace('_', ' ')}): {a.title}")
+        lines += [f"⚠️ {notice}" for notice in state.get("notices", [])]
         text = "\n".join(lines) if lines else "Done, but nothing new was produced."
     return {"messages": [ChatMessage(role="assistant", content=text)], "pending": []}
 

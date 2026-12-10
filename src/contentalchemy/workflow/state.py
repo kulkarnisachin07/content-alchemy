@@ -190,6 +190,7 @@ class ContentState(TypedDict, total=False):
     research: ResearchReport | None
     brief: ContentBrief | None
     changed: Annotated[list[str], extend_or_reset]  # artifact ids created or updated this turn
+    notices: Annotated[list[str], extend_or_reset]  # problems to tell the user this turn ("image failed: ...")
 
 
 # --------------------------------------------------------------------------- #

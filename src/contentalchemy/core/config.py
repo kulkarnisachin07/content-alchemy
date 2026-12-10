@@ -22,6 +22,7 @@ API_KEY_FIELDS: dict[str, str] = {
     "tavily_api_key": "Tavily (search)",
     "perplexity_api_key": "Perplexity (search fallback)",
     "stability_api_key": "Stability AI (image fallback)",
+    "cloudflare_api_token": "Cloudflare Workers AI (free image fallback; also needs CLOUDFLARE_ACCOUNT_ID)",
     "langsmith_api_key": "LangSmith (tracing)",
 }
 
@@ -39,10 +40,17 @@ class Settings(BaseSettings):
     tavily_api_key: SecretStr | None = None
     perplexity_api_key: SecretStr | None = None
     stability_api_key: SecretStr | None = None
+    cloudflare_api_token: SecretStr | None = None
+    cloudflare_account_id: str | None = None  # not a secret: it identifies the account in the API URL
     langsmith_api_key: SecretStr | None = None
 
     # Model choices
     openai_model: str = "gpt-5-mini"
+
+    # Images: Cloudflare (free) first, OpenAI as the fallback
+    openai_image_model: str = "gpt-image-2"
+    openai_image_quality: Literal["low", "medium", "high"] = "low"
+    image_dir: str = "data/images"
 
     # Research agent preset: "lite" (1 LLM call, small prompt; for demos) or "full"
     research_mode: Literal["lite", "full"] = "lite"
