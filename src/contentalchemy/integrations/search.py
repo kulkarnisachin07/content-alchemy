@@ -39,6 +39,7 @@ class SearchResponse(BaseModel):
     results: list[SearchResult]
     latency_ms: float
     cost_usd: float | None = None  # estimated at the provider's paid rate; free-tier calls cost nothing
+    cached: bool = False           # answered from the search cache (cost 0)
 
 
 class SearchError(RuntimeError):

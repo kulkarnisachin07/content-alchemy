@@ -351,15 +351,22 @@ SEARCH_PROVIDERS = ("serpapi", "tavily")
 
 
 def make_research_agent(
-    provider: str = "serpapi", llm: LLMClient | None = None, mode: str | None = None
+    provider: str = "serpapi", llm: LLMClient | None = None, mode: str | None = None, cache: bool = True
 ) -> ResearchAgent:
-    """The live agent: OpenAI + the chosen search provider + page fetching. `mode` defaults to
-    RESEARCH_MODE from .env. Raises ProviderNotConfiguredError if a key is missing."""
+    """The live agent: OpenAI + the chosen search provider + page fetching, with searches and pages
+    cached (SEARCH_CACHE_HOURS) unless cache=False. `mode` defaults to RESEARCH_MODE from .env.
+    Raises ProviderNotConfiguredError if a key is missing."""
     from contentalchemy.core.config import get_settings
+    from contentalchemy.integrations.search_cache import CachedSearch, SearchCache
     from contentalchemy.integrations.openai_client import OpenAIClient
     from contentalchemy.integrations.serp_client import SerpAPIClient
     from contentalchemy.integrations.tavily_client import TavilyClient
 
     search = {"serpapi": SerpAPIClient, "tavily": TavilyClient}[provider]()
-    limits = MODES[mode or get_settings().research_mode]
-    return ResearchAgent(llm or OpenAIClient(), search, PageFetcher(), limits)
+    settings = get_settings()
+    limits = MODES[mode or settings.research_mode]
+    store = None
+    if cache and settings.search_cache_hours > 0:
+        store = SearchCache(settings.search_cache_db, ttl_s=settings.search_cache_hours * 3600)
+        search = CachedSearch(search, store)
+    return ResearchAgent(llm or OpenAIClient(), search, PageFetcher(cache=store), limits)

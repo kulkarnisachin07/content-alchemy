@@ -47,6 +47,10 @@ class Settings(BaseSettings):
     # Research agent preset: "lite" (1 LLM call, small prompt; for demos) or "full"
     research_mode: Literal["lite", "full"] = "lite"
 
+    # Search + page cache (SQLite). 0 hours turns it off.
+    search_cache_db: str = "data/search_cache.sqlite"
+    search_cache_hours: float = 24
+
     # Where chat sessions are saved (LangGraph SQLite checkpointer), relative to the project root
     sessions_db: str = "data/sessions.sqlite"
 

@@ -26,6 +26,7 @@ with warnings.catch_warnings():
     import trafilatura
 
 from contentalchemy.integrations.search import MAX_CONTENT_CHARS, SearchResult, clip
+from contentalchemy.integrations.search_cache import SearchCache
 
 logger = logging.getLogger("contentalchemy.fetch")
 
@@ -54,15 +55,22 @@ class FetchedPage:
 
 class PageFetcher:
     def __init__(self, http: httpx.Client | None = None, timeout_s: float = TIMEOUT_S,
-                 max_bytes: int = MAX_BYTES, max_chars: int = MAX_CONTENT_CHARS):
+                 max_bytes: int = MAX_BYTES, max_chars: int = MAX_CONTENT_CHARS, cache: SearchCache | None = None):
         self._http = http or httpx.Client(
             timeout=timeout_s, follow_redirects=True, max_redirects=5, headers=HEADERS,
         )
         self.max_bytes = max_bytes
         self.max_chars = max_chars
+        self.cache = cache  # None: always download
 
     def fetch(self, url: str) -> FetchedPage:
         start = time.perf_counter()
+        if self.cache is not None and (hit := self.cache.get_page(url)) is not None:
+            text, error = hit
+            page = FetchedPage(url=url, text=text, error=error, latency_ms=(time.perf_counter() - start) * 1000)
+            logger.info("cache hit url=%s chars=%d error=%s", url, len(text or ""), error or "-")
+            return page
+
         text, error = None, None
         try:
             html = self._download(url)
@@ -77,6 +85,8 @@ class PageFetcher:
             error = f"network error: {type(e).__name__}"
 
         page = FetchedPage(url=url, text=text, error=error, latency_ms=(time.perf_counter() - start) * 1000)
+        if self.cache is not None:
+            self.cache.put_page(url, text, error)
         logger.info("url=%s latency_ms=%.0f chars=%d error=%s",
                     url, page.latency_ms, len(text or ""), error or "-")
         return page
