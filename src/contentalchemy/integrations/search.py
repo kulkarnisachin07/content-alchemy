@@ -40,6 +40,7 @@ class SearchResponse(BaseModel):
     latency_ms: float
     cost_usd: float | None = None  # estimated at the provider's paid rate; free-tier calls cost nothing
     cached: bool = False           # answered from the search cache (cost 0)
+    fallback_reason: str | None = None  # set by FallbackSearch when a later provider answered
 
 
 class SearchError(RuntimeError):

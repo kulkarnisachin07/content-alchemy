@@ -48,7 +48,7 @@ class FakeSearch(SearchProvider):
         outcome = self.by_query.get(query, [])
         if isinstance(outcome, SearchError):
             raise outcome
-        return SearchResponse(query=query, provider="fake", results=outcome[:max_results], latency_ms=1.0)
+        return SearchResponse(query=query, provider=self.name, results=outcome[:max_results], latency_ms=1.0)
 
     def fetch(self, query, max_results):
         raise NotImplementedError
@@ -229,3 +229,54 @@ def test_statistic_may_name_the_year_from_the_publish_date():
     agent, _, _ = make_agent({"q": [dated]}, findings)
     report, _, _ = agent.research("x")
     assert [s.text for s in report.stats] == ["6% had adopted AI as of 2022"]
+
+
+# --- top-up when too few pages could be read --------------------------------- #
+
+def topup_agent(primary_results, topup_outcome, min_read=3, max_sources=5):
+    llm = ScriptedLLM(["q"], FINDINGS)
+    topup = FakeSearch({"q": topup_outcome})
+    topup.name = "tavily"
+    limits = replace(MODES["full"], min_read_sources=min_read, max_sources=max_sources)
+    agent = ResearchAgent(llm, FakeSearch({"q": primary_results}), FakeFetcher({}), limits, topup=topup)
+    return agent, topup
+
+
+def test_thin_results_are_topped_up_and_readable_sources_come_first():
+    thin = [result(1), result(2), result(3, "page text 3")]  # 1 of 3 readable
+    extra = [result(3, "dupe"), result(7, "page text 7"), result(8, "page text 8"), result(9, "page text 9")]
+    agent, topup = topup_agent(thin, extra, max_sources=5)
+    report, _, _ = agent.research("x")
+
+    assert topup.queries == ["q"]
+    assert [s.url for s in report.sources] == [
+        "https://site3.com/article", "https://site7.com/article", "https://site8.com/article",
+        "https://site9.com/article", "https://site1.com/article",
+    ]
+    assert any("Only 1 of 3 pages could be read, so 3 results were added from tavily" in n for n in report.notes)
+
+
+def test_no_top_up_when_enough_pages_were_read():
+    readable = [result(n, f"text {n}") for n in (1, 2, 3)]
+    agent, topup = topup_agent(readable, [result(7, "text 7")])
+    agent.research("x")
+    assert topup.queries == []
+
+
+def test_failed_top_up_keeps_the_original_results():
+    agent, _ = topup_agent([result(1)], SearchError("tavily", "HTTP 432", retryable=False))
+    report, _, _ = agent.research("x")
+    assert [s.url for s in report.sources] == ["https://site1.com/article"]
+    assert any("top-up search failed" in n for n in report.notes)
+
+
+def test_fallback_provider_is_noted_in_the_report():
+    class Answered(FakeSearch):
+        def search(self, query, max_results=5):
+            response = super().search(query, max_results)
+            return response.model_copy(update={"provider": "tavily", "fallback_reason": "serpapi: HTTP 503"})
+
+    llm = ScriptedLLM(["q"], FINDINGS)
+    agent = ResearchAgent(llm, Answered({"q": [result(1, "t")]}), None, MODES["full"])
+    report, _, _ = agent.research("x")
+    assert '"q" was searched with tavily (serpapi: HTTP 503)' in report.notes
