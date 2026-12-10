@@ -314,3 +314,10 @@ Tip: start Phase 8's **service comparison** data collection in Phase 1 — log l
 - [ ] **Save and switch between multiple brand profiles** — stored as YAML/JSON files or in SQLite; pick one per session.
 - [ ] **Bootstrap a profile from existing material** — paste an "About" page or a few past posts; an LLM drafts the `BrandProfile` for the user to review and edit.
 - [ ] **Make the limit explicit in the UI** — the profile controls voice/style, not company facts; for facts (products, prices, results) the assistant asks rather than invents.
+
+**Observability (LangSmith)** — future version:
+- [x] **Basic tracing works today** (checked 2026-12-10): with `LANGSMITH_*` exported (`set -a; source .env; set +a`), each chat turn is one `LangGraph` trace showing node order, timing, status, each node's state in/out, `dispatch` decisions and `thread_id`. No code needed.
+- [ ] **Load `LANGSMITH_*` from `.env` at startup**, so no shell export is needed; force tracing off in tests (today, pytest in a shell with `.env` exported traces the fake-agent graphs).
+- [ ] **Trace LLM calls**: `langsmith.wrappers.wrap_openai` on the OpenAI SDK client (prompts, outputs, tokens, cost per call); same for any fallback LLM client.
+- [ ] **Trace inside agents**: `@traceable` on search, page fetch, cache and image calls, so `research` / `image` are no longer one opaque box.
+- [ ] **Run metadata**: brand, intent, search provider, quality score; useful to show fallbacks in the failure demo.
