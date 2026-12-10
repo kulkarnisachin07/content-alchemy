@@ -68,3 +68,17 @@ def test_follow_up_button_sends_the_message(app):
     assert not app.exception
     assert app.session_state.chat.artifacts["blog_1"].latest.version == 2
     assert app.session_state.last_turn.startswith("refine")
+
+
+def test_page_renders_with_a_brand_and_brand_can_change(app, monkeypatch):
+    monkeypatch.setenv("DEFAULT_BRAND", "brewly")
+    get_settings.cache_clear()
+    app.run()
+    assert not app.exception
+    assert app.session_state.chat.brand.id == "brewly"
+    assert any(c.value.startswith("Audience:") for c in app.caption)
+
+    brand_box = next(s for s in app.selectbox if s.label == "Brand voice")
+    brand_box.set_value("tallyforge").run()
+    assert not app.exception
+    assert app.session_state.chat.brand.id == "tallyforge"

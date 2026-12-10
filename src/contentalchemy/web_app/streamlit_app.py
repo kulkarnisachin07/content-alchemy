@@ -121,7 +121,7 @@ def brand_picker(chat: ChatSession) -> None:
         if chat.brand:
             with st.expander("Brand profile"):
                 st.write(chat.brand.voice)
-                st.caption(f"Audience: {chat.brand.audience}")
+                st.caption(f"Audience: {chat.brand.target_audience}")
 
 
 def cost_meter(chat: ChatSession, warnings: list[str]) -> None:
