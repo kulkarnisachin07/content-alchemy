@@ -168,3 +168,12 @@ def test_every_search_is_logged(caplog):
     with caplog.at_level(logging.INFO, logger="contentalchemy.search"):
         client.search("q")
     assert "provider=tavily" in caplog.text and "results=5" in caplog.text
+
+
+def test_serpapi_unwraps_google_redirects_and_drops_opaque_ones():
+    from contentalchemy.integrations.serp_client import real_url
+
+    assert real_url("https://example.com/a?x=1") == "https://example.com/a?x=1"
+    assert real_url("https://www.google.com/url?q=https://example.com/a&sa=U") == "https://example.com/a"
+    assert real_url("https://www.google.com/goto?url=https%3A%2F%2Fexample.com%2Fb") == "https://example.com/b"
+    assert real_url("https://www.google.com/goto?url=CAESjgEBxCJF1") is None

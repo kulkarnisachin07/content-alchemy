@@ -56,14 +56,50 @@ class Artifact(BaseModel):
 class Source(BaseModel):
     title: str
     url: str
+    snippet: str = ""
+    published: str | None = None
+    read_page: bool = False  # True if research read the page text, False if only the search snippet
+
+
+class KeyPoint(BaseModel):
+    text: str
+    sources: list[int] = Field(description="Numbers of the sources that support this point, e.g. [1, 3]")
+
+
+class Statistic(BaseModel):
+    text: str = Field(description="One figure with its context, numbers copied exactly from the source")
+    sources: list[int] = Field(description="Numbers of the sources that contain this figure")
 
 
 class ResearchReport(BaseModel):
-    """Output of the research step. Fields grow when the real agent lands (Milestone D)."""
+    """Output of the research step. Citations are 1-based numbers into `sources`."""
 
     topic: str
-    summary: str
+    summary: str  # Markdown with [n] citations
+    key_points: list[KeyPoint] = Field(default_factory=list)
+    stats: list[Statistic] = Field(default_factory=list)
     sources: list[Source] = Field(default_factory=list)
+    queries: list[str] = Field(default_factory=list)  # the web searches that were run
+    notes: list[str] = Field(default_factory=list)    # failed searches, claims removed by the fact check
+
+    def to_markdown(self) -> str:
+        lines = [f"# Research: {self.topic}", "", "## Summary", self.summary]
+        if self.key_points:
+            lines += ["", "## Key points", *(f"- {p.text} {cite(p.sources)}" for p in self.key_points)]
+        if self.stats:
+            lines += ["", "## Statistics", *(f"- {s.text} {cite(s.sources)}" for s in self.stats)]
+        if self.sources:
+            lines += ["", "## Sources"]
+            for n, s in enumerate(self.sources, 1):
+                extras = [x for x in (s.published, None if s.read_page else "snippet only") if x]
+                lines.append(f"{n}. [{s.title}]({s.url})" + (f" ({', '.join(extras)})" if extras else ""))
+        if self.notes:
+            lines += ["", "## Research notes", *(f"- {note}" for note in self.notes)]
+        return "\n".join(lines)
+
+
+def cite(numbers: list[int]) -> str:
+    return "[" + ", ".join(map(str, numbers)) + "]" if numbers else ""
 
 
 class ContentBrief(BaseModel):
@@ -139,7 +175,8 @@ def new_artifact(artifacts: dict[str, Artifact], artifact_type: ArtifactType, ti
 # only rebuilds types on this list; LangGraph warns about unlisted types today
 # and will refuse them in a future version. Add new state models here.
 CHECKPOINT_TYPES: list[type[BaseModel]] = [
-    ChatMessage, Artifact, ArtifactVersion, ResearchReport, Source, ContentBrief, UsageEntry, RoutePlan, RouteParams,
+    ChatMessage, Artifact, ArtifactVersion, ResearchReport, Source, KeyPoint, Statistic, ContentBrief,
+    UsageEntry, RoutePlan, RouteParams,
 ]
 
 

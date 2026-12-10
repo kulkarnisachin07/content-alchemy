@@ -8,6 +8,7 @@ Keys are `SecretStr`, so they never show up in logs, reprs or tracebacks.
 from __future__ import annotations
 
 from functools import lru_cache
+from typing import Literal
 
 from pydantic import SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -42,6 +43,9 @@ class Settings(BaseSettings):
 
     # Model choices
     openai_model: str = "gpt-5-mini"
+
+    # Research agent preset: "lite" (1 LLM call, small prompt; for demos) or "full"
+    research_mode: Literal["lite", "full"] = "lite"
 
     # Where chat sessions are saved (LangGraph SQLite checkpointer), relative to the project root
     sessions_db: str = "data/sessions.sqlite"

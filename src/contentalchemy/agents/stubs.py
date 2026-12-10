@@ -41,7 +41,8 @@ def strategist(state: ContentState) -> dict:
     update: dict = {"brief": brief}
     if route.intent == "research":  # a research request ends with a formatted report
         report = state.get("research")
-        content = f"[stub] research report on {topic}\n\n{report.summary if report else ''}"
+        # Until the real strategist exists, the report is shown as the research agent wrote it.
+        content = report.to_markdown() if report else f"[stub] research report on {topic}"
         artifact = new_artifact(state.get("artifacts", {}), "research_report", f"Research: {topic}", content)
         update |= {"artifacts": {artifact.id: artifact}, "changed": [artifact.id]}
     return update

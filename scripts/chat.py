@@ -1,10 +1,11 @@
-"""Chat with ContentAlchemy in the terminal (live router; agents are stubs for now).
+"""Chat with ContentAlchemy in the terminal (live router and research; other agents are stubs for now).
 
 Usage:
   .venv/bin/python scripts/chat.py                      # new session
   .venv/bin/python scripts/chat.py --list               # saved sessions
   .venv/bin/python scripts/chat.py --thread 3f9a1c2e    # resume one (or name a new one)
   .venv/bin/python scripts/chat.py --say "Write a blog on cold brew" --say "Make it shorter"
+  .venv/bin/python scripts/chat.py --search tavily      # research with Tavily (default serpapi; "stub" = no searches)
 
 In the chat:
   /artifacts         list artifacts and their versions
@@ -22,6 +23,7 @@ import argparse
 import sys
 
 from contentalchemy.agents.query_handler import QueryHandler
+from contentalchemy.agents.research_agent import SEARCH_PROVIDERS, make_research_agent
 from contentalchemy.core.config import get_settings
 from contentalchemy.integrations.base import ProviderNotConfiguredError
 from contentalchemy.integrations.openai_client import OpenAIClient
@@ -37,6 +39,8 @@ def main() -> int:
     parser.add_argument("--thread", metavar="ID", help="resume this saved session (a new id starts a named session)")
     parser.add_argument("--list", action="store_true", help="list saved sessions and exit")
     parser.add_argument("--memory", action="store_true", help="don't save this session to disk")
+    parser.add_argument("--search", choices=[*SEARCH_PROVIDERS, "stub"], default="serpapi",
+                        help="search provider for the research agent; stub = placeholder research")
     args = parser.parse_args()
     db = get_settings().sessions_db
 
@@ -45,14 +49,21 @@ def main() -> int:
         return 0
 
     try:
-        handler = QueryHandler(OpenAIClient())
+        llm = OpenAIClient()
+        handler = QueryHandler(llm)
     except ProviderNotConfiguredError as e:
         print(f"❌ {e}. Copy .env.example to .env and add your key.")
         return 1
+    agents = {}
+    if args.search != "stub":
+        try:
+            agents["research"] = make_research_agent(args.search, llm)
+        except ProviderNotConfiguredError as e:
+            print(f"⚠️  {e}: research will use placeholder text. Add the key or pass --search tavily.")
     if args.memory:
-        session = ChatSession.in_memory(handler)
+        session = ChatSession.in_memory(handler, agents)
     else:
-        session = ChatSession.persistent(handler, db, thread_id=args.thread)
+        session = ChatSession.persistent(handler, db, thread_id=args.thread, agents=agents)
 
     try:
         greet(session, saved=not args.memory)

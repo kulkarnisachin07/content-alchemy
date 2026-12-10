@@ -7,6 +7,7 @@ Returns titles, links and snippets only; page text is fetched separately
 from __future__ import annotations
 
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 import httpx
 
@@ -44,12 +45,29 @@ class SerpAPIClient(SearchProvider):
     def parse(self, raw: dict[str, Any]) -> list[SearchResult]:
         results = []
         for item in raw.get("organic_results", []):
-            if not item.get("link") or not item.get("title"):
+            url = real_url(item.get("link") or "")
+            if not url or not item.get("title"):
                 continue
             results.append(SearchResult(
                 title=item["title"],
-                url=item["link"],
+                url=url,
                 snippet=item.get("snippet", ""),
                 published=item.get("date"),
             ))
         return results
+
+
+def real_url(link: str) -> str | None:
+    """SerpAPI sometimes gives a Google redirect (google.com/url?q=... or /goto?url=...) instead of
+    the page itself. Return the page URL inside it, or None when there isn't one (an opaque token):
+    Google answers those with 403, and the link would be useless as a citation."""
+    parts = urlsplit(link)
+    host = parts.netloc.lower().removeprefix("www.")
+    if not (host.startswith("google.") and parts.path in ("/url", "/goto")):
+        return link
+    query = parse_qs(parts.query)
+    for key in ("url", "q"):
+        target = (query.get(key) or [""])[0]
+        if target.startswith(("http://", "https://")):
+            return target
+    return None
