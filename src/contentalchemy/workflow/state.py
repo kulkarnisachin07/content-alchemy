@@ -102,12 +102,53 @@ def cite(numbers: list[int]) -> str:
     return "[" + ", ".join(map(str, numbers)) + "]" if numbers else ""
 
 
+class SeriesPart(BaseModel):
+    """One part of a content series, planned so parts don't repeat each other."""
+
+    number: int
+    title: str
+    angle: str
+    outline: list[str] = Field(default_factory=list)
+    bridge: str = ""  # how this part leads into the next one (empty for the last part)
+
+
 class ContentBrief(BaseModel):
-    """Output of the strategist step: the shared plan every writer follows."""
+    """Output of the strategist step: the shared plan every writer follows.
+
+    Key messages carry the research's [n] citations, so writers can cite the same sources."""
 
     topic: str
     angle: str
+    audience: str = ""
+    tone: str = ""
+    key_messages: list[str] = Field(default_factory=list)
     outline: list[str] = Field(default_factory=list)
+    primary_keyword: str = ""
+    secondary_keywords: list[str] = Field(default_factory=list)
+    cta: str = ""
+    parts: list[SeriesPart] = Field(default_factory=list)       # series only
+    content_ideas: list[str] = Field(default_factory=list)      # research requests: what to make from it
+
+    def to_markdown(self) -> str:
+        lines = [f"# Brief: {self.topic}", "", f"**Angle:** {self.angle}"]
+        for label, value in (("Audience", self.audience), ("Tone", self.tone), ("CTA", self.cta)):
+            if value:
+                lines.append(f"**{label}:** {value}")
+        if self.primary_keyword:
+            secondary = f" (also: {', '.join(self.secondary_keywords)})" if self.secondary_keywords else ""
+            lines.append(f"**Keywords:** {self.primary_keyword}{secondary}")
+        if self.key_messages:
+            lines += ["", "## Key messages", *(f"- {m}" for m in self.key_messages)]
+        if self.outline:
+            lines += ["", "## Outline", *(f"{n}. {h}" for n, h in enumerate(self.outline, 1))]
+        for part in self.parts:
+            lines += ["", f"## Part {part.number}: {part.title}", f"*{part.angle}*",
+                      *(f"- {h}" for h in part.outline)]
+            if part.bridge:
+                lines.append(f"→ Next: {part.bridge}")
+        if self.content_ideas:
+            lines += ["", "## Content ideas", *(f"- {idea}" for idea in self.content_ideas)]
+        return "\n".join(lines)
 
 
 class UsageEntry(BaseModel):
@@ -175,7 +216,7 @@ def new_artifact(artifacts: dict[str, Artifact], artifact_type: ArtifactType, ti
 # only rebuilds types on this list; LangGraph warns about unlisted types today
 # and will refuse them in a future version. Add new state models here.
 CHECKPOINT_TYPES: list[type[BaseModel]] = [
-    ChatMessage, Artifact, ArtifactVersion, ResearchReport, Source, KeyPoint, Statistic, ContentBrief,
+    ChatMessage, Artifact, ArtifactVersion, ResearchReport, Source, KeyPoint, Statistic, ContentBrief, SeriesPart,
     UsageEntry, RoutePlan, RouteParams,
 ]
 

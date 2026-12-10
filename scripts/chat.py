@@ -1,4 +1,4 @@
-"""Chat with ContentAlchemy in the terminal (live router and research; other agents are stubs for now).
+"""Chat with ContentAlchemy in the terminal (live router, research and strategist; writers are stubs for now).
 
 Usage:
   .venv/bin/python scripts/chat.py                      # new session
@@ -12,6 +12,7 @@ In the chat:
   /show ID [N]       print an artifact (latest version, or version N)
   /history           the conversation so far
   /route             the router's decision for the last message
+  /brief             the strategist's brief for the last message
   /cost              LLM cost so far
   /help, /quit
 
@@ -22,6 +23,7 @@ step, so quitting loses nothing. --memory keeps a session in memory only.
 import argparse
 import sys
 
+from contentalchemy.agents.content_strategist import ContentStrategist
 from contentalchemy.agents.query_handler import QueryHandler
 from contentalchemy.agents.research_agent import SEARCH_PROVIDERS, make_research_agent
 from contentalchemy.core.config import get_settings
@@ -54,7 +56,7 @@ def main() -> int:
     except ProviderNotConfiguredError as e:
         print(f"❌ {e}. Copy .env.example to .env and add your key.")
         return 1
-    agents = {}
+    agents = {"strategist": ContentStrategist(llm)}
     if args.search != "stub":
         try:
             agents["research"] = make_research_agent(args.search, llm)
@@ -160,6 +162,9 @@ def command(session: ChatSession, text: str) -> str | None:
     elif name == "/route":
         route = session.state.get("route")
         print(route.model_dump_json(indent=2, exclude_none=True) if route else "  (no message yet)")
+    elif name == "/brief":
+        brief = session.state.get("brief")
+        print(brief.to_markdown() if brief else "  (no brief this turn: the plan had no strategist step)")
     elif name == "/cost":
         usage = session.state.get("usage", [])
         costs = [u.cost_usd for u in usage]

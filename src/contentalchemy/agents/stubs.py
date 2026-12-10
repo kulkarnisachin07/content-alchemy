@@ -92,7 +92,9 @@ def _topic(state: ContentState) -> str:
 
 def _titles(state: ContentState, step: Step) -> list[str]:
     """One title per artifact to create: n_parts for a series, num_variants for LinkedIn."""
-    route, topic = state["route"], _topic(state)
+    route, topic, brief = state["route"], _topic(state), state.get("brief")
+    if route.intent == "series" and brief is not None and brief.parts:  # the strategist's series plan
+        return [part.title for part in brief.parts]
     if route.intent == "series" and route.params.n_parts:
         return [f"{topic} (part {i})" for i in range(1, route.params.n_parts + 1)]
     if step == "linkedin" and route.params.num_variants:

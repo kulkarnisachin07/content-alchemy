@@ -329,7 +329,7 @@ def fact_check(
         cited = _valid(stat.sources, valid)
         text = _strip_citations(stat.text)
         texts = [_source_text(results[n - 1]) for n in cited]
-        missing = [num for num in _numbers(text) if not any(_contains_number(t, num) for t in texts)]
+        missing = [num for num in numbers_in(text) if not any(contains_number(t, num) for t in texts)]
         if not cited:
             notes.append(f"Removed statistic with no valid source: {text}")
         elif missing:
@@ -350,11 +350,11 @@ def _strip_citations(text: str) -> str:
     return re.sub(r"\s+([.,;])", r"\1", _CITATION.sub("", text)).strip()
 
 
-def _numbers(text: str) -> list[str]:
+def numbers_in(text: str) -> list[str]:
     return [n.replace(",", "") for n in _NUMBER.findall(text)]
 
 
-def _contains_number(text: str, number: str) -> bool:
+def contains_number(text: str, number: str) -> bool:
     plain = re.sub(r"(?<=\d),(?=\d)", "", text)  # "1,200" in a source matches "1200"
     return re.search(rf"(?<![\d.]){re.escape(number)}(?!\d)", plain) is not None
 
